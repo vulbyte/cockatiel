@@ -1,14 +1,54 @@
 {
   "tiers": [
-    { "name": "opal",     "min": 0.9 },
-    { "name": "diamond",  "min": 0.8 },
-    { "name": "platinum",     "min": 0.7 },
-    { "name": "gold",  "min": 0.6 },
-    { "name": "silver", "min": 0.5 },
-    { "name": "bronze",     "min": 0.4 },
-    { "name": "copper",   "min": 0.3 },
-    { "name": "talc",   "min": 0.2 },
-    { "name": "lead",   "min": 0.1 },
-    { "name": "granite",     "min": 0.0 }
+    {
+      "name": "opal",
+      "min": 0.9,
+      "color": "#A8E6CF"
+    },
+    {
+      "name": "diamond",
+      "min": 0.8,
+      "color": "#B9F2FF"
+    },
+    {
+      "name": "platinum",
+      "min": 0.7,
+      "color": "#E5E4E2"
+    },
+    {
+      "name": "gold",
+      "min": 0.6,
+      "color": "#FFD700"
+    },
+    {
+      "name": "silver",
+      "min": 0.5,
+      "color": "#C0C0C0"
+    },
+    {
+      "name": "bronze",
+      "min": 0.4,
+      "color": "#CD7F32"
+    },
+    {
+      "name": "copper",
+      "min": 0.3,
+      "color": "#B87333"
+    },
+    {
+      "name": "talc",
+      "min": 0.2,
+      "color": "#E6E6E6"
+    },
+    {
+      "name": "lead",
+      "min": 0.1,
+      "color": "#808080"
+    },
+    {
+      "name": "granite",
+      "min": 0.0,
+      "color": "#696969"
+    }
   ]
 }

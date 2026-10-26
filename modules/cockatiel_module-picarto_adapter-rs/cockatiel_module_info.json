@@ -1,0 +1,82 @@
+{
+  "authority": 0,
+  "autostart": true,
+  "binary": {
+    "linux": {
+      "aarch64": "target/release/picarto-adapter-rs",
+      "arm": "target/release/picarto-adapter-rs",
+      "x86_64": "target/release/picarto-adapter-rs"
+    },
+    "macos": {
+      "aarch64": "target/release/picarto-adapter-rs",
+      "arm": "target/release/picarto-adapter-rs",
+      "x86_64": "target/release/picarto-adapter-rs"
+    },
+    "windows": {
+      "aarch64": "target/release/picarto-adapter-rs.exe",
+      "arm": "target/release/picarto-adapter-rs.exe",
+      "x86_64": "target/release/picarto-adapter-rs.exe"
+    }
+  },
+  "build_command": "cargo",
+  "build_flags": [
+    "build",
+    "--release"
+  ],
+  "capabilities": "input",
+  "color": "#35A774",
+  "command_flags": [
+    "run",
+    "--release"
+  ],
+  "credentials": [
+    {
+      "env": "PICARTO_USERNAME",
+      "key": "username",
+      "label": "Picarto bot username",
+      "list": false,
+      "sensitive": false
+    },
+    {
+      "env": "PICARTO_OAUTH_TOKEN",
+      "key": "oauth_token",
+      "label": "OAuth token (https://oauth.picarto.tv/chat/bot)",
+      "list": false,
+      "sensitive": true
+    },
+    {
+      "env": "",
+      "key": "reconnect_base_secs",
+      "label": "Reconnect base (s)",
+      "list": false,
+      "sensitive": false
+    },
+    {
+      "env": "",
+      "key": "reconnect_max_secs",
+      "label": "Reconnect max (s)",
+      "list": false,
+      "sensitive": false
+    },
+    {
+      "env": "",
+      "key": "outbound_queue_cap",
+      "label": "Outbound queue capacity",
+      "list": false,
+      "sensitive": false
+    }
+  ],
+  "description": "a module to interface with picarto.tv chat (ingest/send/delete)",
+  "launch_command": "cargo",
+  "min_rank": 0,
+  "name": "picarto-adapter",
+  "price": 0,
+  "release": {
+    "base_url": "https://github.com/vulbyte/cockatiel_module-picarto_adapter-rs/releases/download",
+    "repo": "vulbyte/cockatiel_module-picarto_adapter-rs",
+    "tag": "v0.1.0"
+  },
+  "root_file": "./src/main.rs",
+  "terminal": false,
+  "version": "0.1.0"
+}

@@ -1,0 +1,4 @@
+/target
+config.json
+.env
+.picarto-adapter.lock
