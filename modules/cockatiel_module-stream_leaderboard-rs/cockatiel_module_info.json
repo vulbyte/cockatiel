@@ -36,5 +36,8 @@
   "price": 0,
   "root_file": "./src/main.rs",
   "terminal": false,
-  "version": "0.1.0"
+  "version": "0.1.0",
+  "permissions": [
+    "leaderboard:report"
+  ]
 }

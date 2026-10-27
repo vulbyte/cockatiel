@@ -46,5 +46,9 @@
   },
   "root_file": "./src/main.rs",
   "terminal": false,
-  "version": "0.1.0"
+  "version": "0.1.0",
+  "permissions": [
+    "surface:test-runner",
+    "test:archive"
+  ]
 }

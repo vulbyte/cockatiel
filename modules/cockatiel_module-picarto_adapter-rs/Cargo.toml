@@ -8,7 +8,7 @@ description = "Cockatiel input adapter for Picarto.tv chat (ingest/send/delete)"
 license = "GPL-2.0"
 
 [dependencies]
-cockatiel-client = { git = "https://github.com/vulbyte/cockatiel_client-rs", rev = "7a12755c380e09667d57cec2a1a6c541a58e952c" }
+cockatiel-client = { path = "../../cockatiel_lib/rust/cockatiel-client" }
 tokio = { version = "1.38", features = ["full"] }
 tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
 futures-util = "0.3"

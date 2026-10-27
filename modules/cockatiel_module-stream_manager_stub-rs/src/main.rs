@@ -139,7 +139,7 @@ fn make_container(
     payload: EnginePayload,
 ) -> ContainerForEngine {
     ContainerForEngine {
-        version: 2,
+        version: 3,
         auth_token: auth_token.to_string(),
         module_name: module_name.to_string(),
         module_instance_uuid7: instance_uuid7.to_string(),

@@ -469,6 +469,7 @@ async fn c8_send_to_platforms_actor(cli: &Cli, m: &mut Metrics) {
             msg: "spam".into(), level: 0, module_uuid7: String::new(), pid: String::new(),
             platform: "twitch".into(), actor_platform: "twitch".into(),
             actor_handle: "some-viewer".into(), actor_uuid7: String::new(), channel_id: String::new(),
+            ..Default::default()
         }),
     );
     let sent = send_split(&mut sess.write, &send).await.is_ok();

@@ -338,7 +338,7 @@ async fn send_container(
 ) {
     let id = identity.lock().await.clone();
     let container = ContainerForEngine {
-        version: 2,
+        version: 3,
         auth_token: id.auth,
         module_name: id.module,
         module_instance_uuid7: id.instance,

@@ -1,0 +1,17 @@
+{
+  "updated_at": "",
+  "base": "USD",
+  "basis": "ppp",
+  "rates": {
+    "AUD": { "fx_usd_per_unit": 0.66, "ppp_usd_per_unit": 0.667 },
+    "BRL": { "fx_usd_per_unit": 0.18, "ppp_usd_per_unit": 0.4 },
+    "CAD": { "fx_usd_per_unit": 0.73, "ppp_usd_per_unit": 0.8 },
+    "CNY": { "fx_usd_per_unit": 0.138, "ppp_usd_per_unit": 0.256 },
+    "EUR": { "fx_usd_per_unit": 1.08, "ppp_usd_per_unit": 1.43 },
+    "GBP": { "fx_usd_per_unit": 1.27, "ppp_usd_per_unit": 1.43 },
+    "INR": { "fx_usd_per_unit": 0.012, "ppp_usd_per_unit": 0.04 },
+    "JPY": { "fx_usd_per_unit": 0.0067, "ppp_usd_per_unit": 0.01 },
+    "MXN": { "fx_usd_per_unit": 0.05, "ppp_usd_per_unit": 0.105 },
+    "USD": { "fx_usd_per_unit": 1.0, "ppp_usd_per_unit": 1.0 }
+  }
+}
