@@ -136,10 +136,20 @@ handshake (`auth.rs`).
      queries, gated to `surface:control`, dispatching to `module_lifecycle` in
      `queries.rs` against a shared `ProcessTable`. Uses the manifest
      `launch_command`/`command_flags` path (no binary-route/rebuild yet).
+   - **Done (launch env):** the engine injects `COCKATIEL_TLS_CERT`,
+     `COCKATIEL_DATA_DIR`, and `COCKATIEL_MODULE_DATA_DIR` when spawning, so a
+     module can reach the engine over WSS and resolve its own data dir (rank
+     chart + module paths are inherited from the engine's environment).
+   - **Done (TUI switchover):** the TUI's `request_launch` and `StopModule`
+     now send `module_start`/`module_stop` to the engine instead of spawning/
+     killing module children locally; `ws_command_tx` is threaded through the
+     launch call sites. The TUI is now a pure remote control surface for
+     modules (it still bootstraps the engine + user-db locally). The local
+     crash-ladder/monitor is dormant for modules — engine-side crash-restart is
+     a later increment.
    - **Next:** full launch resolution (prebuilt `binary` routes + rebuild + a
-     module's data-dir cwd + `COCKATIEL_TLS_CERT`/rank-chart env + stale-process
-     reaping), then switch the TUI's `StartModule`/`StopModule` over to these
-     queries so the TUI becomes a pure remote control surface.
+     module's data-dir cwd + stale-process reaping), engine-side autostart
+     (`auto_start_once` moves into the engine), and the `live_only` automation.
 2. **Autostart migration** — engine boots autostart modules; TUI drops
    `auto_start_once`.
 3. **Live-only** — `live_only` manifest field, `stream_live` aggregate,
