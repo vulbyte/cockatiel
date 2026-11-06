@@ -130,11 +130,39 @@ if [ "$(uname -s)" = "Darwin" ]; then
   export PKG_CONFIG_ALLOW_CROSS=1
 fi
 
+# ── Skip-if-up-to-date build gate ─────────────────────────────────────────
+# needs_build <bin> <crate_dir> — return 0 (true) when the crate needs a build,
+# 1 (false) when the binary is already newer than every input (Cargo.toml,
+# Cargo.lock, build.rs, and the newest file under src/).
+needs_build() {
+  local bin="$1"; local crate_dir="$2"
+  [ -x "$bin" ] || return 0
+  local newest
+  newest="$(find "$crate_dir/src" -type f -newer "$bin" 2>/dev/null | head -n1)" || true
+  [ -z "$newest" ] || return 0
+  for f in "$crate_dir/Cargo.toml" "$crate_dir/Cargo.lock" "$crate_dir/build.rs"; do
+    [ -e "$f" ] && [ "$f" -nt "$bin" ] && return 0
+  done
+  return 1
+}
+
 # ── Build the core (release) ──────────────────────────────────────────────
 printf '\nBuilding Cockatiel (release). The first build takes several minutes.\n'
-cargo build --release --manifest-path "cockatiel_engine-rs/Cargo.toml"
-cargo build --release --manifest-path "cockatiel_engine-rs/modules/cockatiel_user_database-rs/Cargo.toml"
-cargo build --release --manifest-path "modules/cockatiel_module-tui_v2-rs/Cargo.toml"
+if needs_build "cockatiel_engine-rs/target/release/cockatiel-engine-rs" "cockatiel_engine-rs"; then
+  cargo build --release --manifest-path "cockatiel_engine-rs/Cargo.toml"
+else
+  printf 'engine up to date (skipping build).\n'
+fi
+if needs_build "cockatiel_engine-rs/modules/cockatiel_user_database-rs/target/release/cockatiel-user-database" "cockatiel_engine-rs/modules/cockatiel_user_database-rs"; then
+  cargo build --release --manifest-path "cockatiel_engine-rs/modules/cockatiel_user_database-rs/Cargo.toml"
+else
+  printf 'user database up to date (skipping build).\n'
+fi
+if needs_build "modules/cockatiel_module-tui_v2-rs/target/release/cockatiel-tui-v2" "modules/cockatiel_module-tui_v2-rs"; then
+  cargo build --release --manifest-path "modules/cockatiel_module-tui_v2-rs/Cargo.toml"
+else
+  printf 'TUI up to date (skipping build).\n'
+fi
 
 # ── Launch ────────────────────────────────────────────────────────────────
 TUI="modules/cockatiel_module-tui_v2-rs/target/release/cockatiel-tui-v2"

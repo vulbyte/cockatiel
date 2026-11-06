@@ -43,27 +43,6 @@
       "label": "OAuth token (https://oauth.picarto.tv/chat/bot)",
       "list": false,
       "sensitive": true
-    },
-    {
-      "env": "",
-      "key": "reconnect_base_secs",
-      "label": "Reconnect base (s)",
-      "list": false,
-      "sensitive": false
-    },
-    {
-      "env": "",
-      "key": "reconnect_max_secs",
-      "label": "Reconnect max (s)",
-      "list": false,
-      "sensitive": false
-    },
-    {
-      "env": "",
-      "key": "outbound_queue_cap",
-      "label": "Outbound queue capacity",
-      "list": false,
-      "sensitive": false
     }
   ],
   "description": "a module to interface with picarto.tv chat (ingest/send/delete)",

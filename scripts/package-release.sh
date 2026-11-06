@@ -31,6 +31,24 @@ TARGET="${COCKATIEL_BUILD_TARGET:-}"
 # the host `cargo` (it is a host tool).
 CARGO_BIN="${COCKATIEL_CARGO:-cargo}"
 
+# Skip-if-up-to-date build gate (LOCAL runs only). Cross targets, CI and an
+# explicit force flag must always clean-build, so the gate is disabled then.
+needs_build() {
+  local bin="$1"; local crate_dir="$2"
+  [ -x "$bin" ] || return 0
+  local newest
+  newest="$(find "$crate_dir/src" -type f -newer "$bin" 2>/dev/null | head -n1)" || true
+  [ -z "$newest" ] || return 0
+  for f in "$crate_dir/Cargo.toml" "$crate_dir/Cargo.lock" "$crate_dir/build.rs"; do
+    [ -e "$f" ] && [ "$f" -nt "$bin" ] && return 0
+  done
+  return 1
+}
+GATE_BUILD=1
+if [[ -n "$TARGET" || "${CI:-}" == "true" || -n "${COCKATIEL_FORCE:-}" ]]; then
+  GATE_BUILD=0
+fi
+
 # The release platform (matches the launcher's os/arch keys), derived from the
 # cross target when set, else from the host.
 if [[ -n "$TARGET" ]]; then
@@ -89,7 +107,16 @@ for entry in "${COMPONENTS[@]}"; do
   fi
 
   printf '==> building %s\n' "$dir"
-  "$CARGO_BIN" build --release ${TARGET:+--target "$TARGET"} --manifest-path "$ROOT/$dir/Cargo.toml"
+  if [[ "$GATE_BUILD" == 1 ]]; then
+    gate_bin="$ROOT/$dir/target/release/$bin"
+    if needs_build "$gate_bin" "$ROOT/$dir"; then
+      "$CARGO_BIN" build --release ${TARGET:+--target "$TARGET"} --manifest-path "$ROOT/$dir/Cargo.toml"
+    else
+      printf '==> up to date, skipping build\n'
+    fi
+  else
+    "$CARGO_BIN" build --release ${TARGET:+--target "$TARGET"} --manifest-path "$ROOT/$dir/Cargo.toml"
+  fi
 
   # With a cross target the binary lands under target/<triple>/release/.
   rel="release"

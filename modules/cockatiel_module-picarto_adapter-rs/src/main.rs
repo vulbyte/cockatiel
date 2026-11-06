@@ -166,6 +166,34 @@ impl Settings {
     }
 }
 
+/// Write the tuning knobs into `config.json` with their defaults when missing.
+/// These are not credentials and must never be part of the TUI credential form.
+fn backfill_config_defaults() {
+    backfill_config_defaults_at(Path::new("config.json"));
+}
+
+fn backfill_config_defaults_at(path: &Path) {
+    let Ok(raw) = std::fs::read_to_string(path) else { return };
+    let Ok(mut root) = serde_json::from_str::<Value>(&raw) else { return };
+    let Some(obj) = root.as_object_mut() else { return };
+    let ms = obj
+        .entry("module_specific".to_string())
+        .or_insert_with(|| json!({}));
+    let Some(ms) = ms.as_object_mut() else { return };
+    let before = ms.clone();
+    ms.entry("reconnect_base_secs".to_string())
+        .or_insert_with(|| json!(DEFAULT_RECONNECT_BASE_SECS));
+    ms.entry("reconnect_max_secs".to_string())
+        .or_insert_with(|| json!(DEFAULT_RECONNECT_MAX_SECS));
+    ms.entry("outbound_queue_cap".to_string())
+        .or_insert_with(|| json!(DEFAULT_OUTBOUND_QUEUE_CAP));
+    if *ms != before {
+        if let Ok(pretty) = serde_json::to_string_pretty(&root) {
+            let _ = std::fs::write(path, pretty);
+        }
+    }
+}
+
 fn u32_field(ms: &Value, key: &str, default: u32) -> u32 {
     let parsed = ms.get(key).and_then(|v| {
         v.as_u64()
@@ -574,6 +602,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // adapter exits — which the supervisor sees as a crash loop.
     ensure_env_file();
     cockatiel_client::load_env_file(".env");
+    backfill_config_defaults();
     let settings =
         Settings::from_config_file(Path::new("config.json"), |key| std::env::var(key).ok());
     if settings.username.trim().is_empty() || settings.oauth_token.trim().is_empty() {
@@ -848,6 +877,22 @@ mod tests {
         let path = dir.join("config.json");
         std::fs::write(&path, contents).unwrap();
         path
+    }
+
+    #[test]
+    fn backfill_writes_tuning_defaults_without_touching_credentials() {
+        let path = temp_config(
+            r#"{"module_specific":{"username":"bot","oauth_token":"tok"}}"#,
+        );
+        backfill_config_defaults_at(&path);
+        let root: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let ms = &root["module_specific"];
+        assert_eq!(ms["username"], "bot");
+        assert_eq!(ms["oauth_token"], "tok");
+        assert_eq!(ms["reconnect_base_secs"], DEFAULT_RECONNECT_BASE_SECS);
+        assert_eq!(ms["reconnect_max_secs"], DEFAULT_RECONNECT_MAX_SECS);
+        assert_eq!(ms["outbound_queue_cap"], DEFAULT_OUTBOUND_QUEUE_CAP);
     }
 
     #[test]

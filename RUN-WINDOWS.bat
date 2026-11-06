@@ -25,9 +25,18 @@ goto :build
 :build
 echo Building Cockatiel (release). The first build takes several minutes.
 echo.
+call :needs_build "cockatiel_engine-rs\target\release\cockatiel-engine-rs.exe" "cockatiel_engine-rs"
+if errorlevel 1 goto :skip_engine
 cargo build --release --manifest-path "cockatiel_engine-rs\Cargo.toml" || goto :failed
+:skip_engine
+call :needs_build "cockatiel_engine-rs\modules\cockatiel_user_database-rs\target\release\cockatiel-user-database.exe" "cockatiel_engine-rs\modules\cockatiel_user_database-rs"
+if errorlevel 1 goto :skip_userdb
 cargo build --release --manifest-path "cockatiel_engine-rs\modules\cockatiel_user_database-rs\Cargo.toml" || goto :failed
+:skip_userdb
+call :needs_build "modules\cockatiel_module-tui_v2-rs\target\release\cockatiel-tui-v2.exe" "modules\cockatiel_module-tui_v2-rs"
+if errorlevel 1 goto :skip_tui
 cargo build --release --manifest-path "modules\cockatiel_module-tui_v2-rs\Cargo.toml" || goto :failed
+:skip_tui
 
 set "TUI=modules\cockatiel_module-tui_v2-rs\target\release\cockatiel-tui-v2.exe"
 if not exist "%TUI%" (
@@ -105,3 +114,13 @@ echo.
 echo Build failed.
 pause
 exit /b 1
+
+REM :needs_build <bin> <crate_dir> — returns errorlevel 0 (build needed) when the
+REM binary is missing or older than any input (Cargo.toml, Cargo.lock, build.rs,
+REM or the newest file under src\); errorlevel 1 when the binary is up to date.
+:needs_build
+set "NB_BIN=%~1"
+set "NB_DIR=%~2"
+if not exist "%NB_BIN%" exit /b 0
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference='SilentlyContinue'; $bin='%NB_BIN%'; $dir='%NB_DIR%'; $inputs=@(); foreach($f in @('Cargo.toml','Cargo.lock','build.rs')){ $p=Join-Path $dir $f; if(Test-Path $p){ $inputs+=@($p) } }; if(Test-Path (Join-Path $dir 'src')){ $inputs += @(Get-ChildItem -Recurse -File (Join-Path $dir 'src') | ForEach-Object { $_.FullName }) }; $t=(Get-Item $bin).LastWriteTime; $newer=@($inputs) | Where-Object { (Get-Item $_).LastWriteTime -gt $t }; if($newer){ exit 0 } else { exit 1 }"
+exit /b %errorlevel%
