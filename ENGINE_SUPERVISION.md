@@ -132,11 +132,14 @@ handshake (`auth.rs`).
      `ProcessTable` (spawn/kill/restart, own process group, `COCKATIEL_PIN` via
      env) and `build_launch_command` (manifest `launch_command` + `command_flags`
      + `--ip/--port/--pin/--name` connection args, macOS Rosetta `arch` prefix).
-     Unit-tested; not yet wired into query dispatch.
-   - **Next:** wire `module_start`/`module_stop`/`module_restart` virtual queries
-     (gated to `surface:control`) to the `ProcessTable`; the engine resolves the
-     launch cwd from `module_paths`, injects `COCKATIEL_TLS_CERT`/rank-chart env,
-     and reaps stale processes.
+   - **Done (wiring):** `module_start`/`module_stop`/`module_restart` virtual
+     queries, gated to `surface:control`, dispatching to `module_lifecycle` in
+     `queries.rs` against a shared `ProcessTable`. Uses the manifest
+     `launch_command`/`command_flags` path (no binary-route/rebuild yet).
+   - **Next:** full launch resolution (prebuilt `binary` routes + rebuild + a
+     module's data-dir cwd + `COCKATIEL_TLS_CERT`/rank-chart env + stale-process
+     reaping), then switch the TUI's `StartModule`/`StopModule` over to these
+     queries so the TUI becomes a pure remote control surface.
 2. **Autostart migration** — engine boots autostart modules; TUI drops
    `auto_start_once`.
 3. **Live-only** — `live_only` manifest field, `stream_live` aggregate,
