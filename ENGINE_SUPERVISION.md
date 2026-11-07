@@ -147,9 +147,17 @@ handshake (`auth.rs`).
      modules (it still bootstraps the engine + user-db locally). The local
      crash-ladder/monitor is dormant for modules — engine-side crash-restart is
      a later increment.
-   - **Next:** full launch resolution (prebuilt `binary` routes + rebuild + a
-     module's data-dir cwd + stale-process reaping), engine-side autostart
-     (`auto_start_once` moves into the engine), and the `live_only` automation.
+   - **Done (launch resolution):** `resolve_launch` runs a prebuilt binary from
+     the module data dir when the manifest's `binary` route resolves, else
+     falls back to `launch_command` (`cargo run`). Rebuild-on-demand and
+     stale-process reaping remain follow-ups.
+   - **Done (autostart + live-only):** the engine autostarts `autostart`
+     modules at boot, and a supervision task reconciles `live_only` modules
+     against aggregate stream liveness (`stream_live`, `any_stream_live`) on
+     `stream_live_check_secs` (default 30). The TUI shows a `LIVE` column
+     (`Shift+L` toggles, writing the manifest's `live_only` flag).
+   - **Next:** rebuild-on-demand, stale-process reaping, engine-side
+     crash-restart, and the headless bootstrap + web UI.
 2. **Autostart migration** — engine boots autostart modules; TUI drops
    `auto_start_once`.
 3. **Live-only** — `live_only` manifest field, `stream_live` aggregate,
