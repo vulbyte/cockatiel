@@ -3,7 +3,7 @@
     {
       "name": "opal",
       "min": 0.9,
-      "color": "#A8E6CF"
+      "color": "#A8C5CF"
     },
     {
       "name": "diamond",
@@ -50,5 +50,42 @@
       "min": 0.0,
       "color": "#696969"
     }
-  ]
+  ],
+  "roles": {
+    "user": "#808080",
+    "sponsor": "#22C55E",
+    "mod": "#3B82F6",
+    "admin": "#F59E0B",
+    "owner": "#FF0000"
+  },
+  "semver": {
+    "major": "#FFA8A8",
+    "minor": "#A8E6A8",
+    "patch": "#A8C0FF"
+  },
+  "time": {
+    "fast": "#3B82F6",
+    "good": "#22C55E",
+    "warn": "#EAB308",
+    "slow": "#EF4444"
+  },
+  "status": {
+    "online": "#22C55E",
+    "connected": "#22C55E",
+    "starting": "#EAB308",
+    "building": "#779ECB",
+    "restarting": "#EAB308",
+    "offline": "#3A3A3A",
+    "stopped": "#EAB308",
+    "disconnected": "#EAB308",
+    "error": "#F87171",
+    "crashed": "#EF4444"
+  },
+  "platforms": {
+    "twitch": "#9146FF",
+    "youtube": "#FF0000",
+    "kick": "#53FC18",
+    "discord": "#5865F2",
+    "picarto": "#35A774"
+  }
 }

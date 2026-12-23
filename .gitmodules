@@ -36,13 +36,13 @@
 	url = https://github.com/vulbyte/cockatiel_module-score_messages-rs
 [submodule "cockatiel_lib"]
 	path = cockatiel_lib
-	url = git@github.com:vulbyte/cockatiel_lib.git
-[submodule "modules/cockatiel_module-reprimand-rs"]
-	path = modules/cockatiel_module-reprimand-rs
-	url = git@github.com:vulbyte/cockatiel_module-reprimand-rs.git
-[submodule "modules/cockatiel_module-commend-rs"]
-	path = modules/cockatiel_module-commend-rs
-	url = git@github.com:vulbyte/cockatiel_module-commend-rs.git
+	url = https://github.com/vulbyte/cockatiel_lib
+[submodule "modules/cockatiel_module-demerit-rs"]
+	path = modules/cockatiel_module-demerit-rs
+	url = https://github.com/vulbyte/cockatiel_module-demerit-rs
+[submodule "modules/cockatiel_module-merit-rs"]
+	path = modules/cockatiel_module-merit-rs
+	url = https://github.com/vulbyte/cockatiel_module-merit-rs
 [submodule "modules/cockatiel_module-tts-rs"]
 	path = modules/cockatiel_module-tts-rs
 	url = https://github.com/vulbyte/cockatiel_module-tts-rs.git
@@ -51,16 +51,16 @@
 	url = https://github.com/vulbyte/cockatiel_module-fake_input-rs.git
 [submodule "modules/cockatiel_module-soundboard-rs"]
 	path = modules/cockatiel_module-soundboard-rs
-	url = git@github.com:vulbyte/cockatiel_module-soundboard-rs.git
+	url = https://github.com/vulbyte/cockatiel_module-soundboard-rs
 [submodule "modules/cockatiel_module-events-rs"]
 	path = modules/cockatiel_module-events-rs
-	url = git@github.com:vulbyte/cockatiel_module-events-rs.git
+	url = https://github.com/vulbyte/cockatiel_module-events-rs
 [submodule "modules/cockatiel_module-clip-rs"]
 	path = modules/cockatiel_module-clip-rs
-	url = git@github.com:vulbyte/cockatiel_module-clip-rs.git
+	url = https://github.com/vulbyte/cockatiel_module-clip-rs
 [submodule "cockatiel_tui_v2-rs"]
 	path = modules/cockatiel_module-tui_v2-rs
-	url = git@github.com:vulbyte/cockatiel_tui_v2-rs.git
+	url = https://github.com/vulbyte/cockatiel_tui_v2-rs
 [submodule "modules/cockatiel_module-roll-rs"]
 	path = modules/cockatiel_module-roll-rs
 	url = https://github.com/vulbyte/cockatiel_module-roll-rs
@@ -82,3 +82,48 @@
 [submodule "modules/cockatiel_module-block-rs"]
 	path = modules/cockatiel_module-block-rs
 	url = https://github.com/vulbyte/cockatiel_module-block-rs
+[submodule "modules/cockatiel_module-picarto_adapter-rs"]
+	path = modules/cockatiel_module-picarto_adapter-rs
+	url = https://github.com/vulbyte/cockatiel_module-picarto_adapter-rs
+[submodule "modules/cockatiel_module-achievements-rs"]
+	path = modules/cockatiel_module-achievements-rs
+	url = https://github.com/vulbyte/cockatiel_module-achievements-rs
+[submodule "modules/cockatiel_module-avatar-rs"]
+	path = modules/cockatiel_module-avatar-rs
+	url = https://github.com/vulbyte/cockatiel_module-avatar-rs
+[submodule "modules/cockatiel_module-content-guard-rs"]
+	path = modules/cockatiel_module-content-guard-rs
+	url = https://github.com/vulbyte/cockatiel_module-content-guard-rs
+[submodule "modules/cockatiel_module-content_screen-rs"]
+	path = modules/cockatiel_module-content_screen-rs
+	url = https://github.com/vulbyte/cockatiel_module-content_screen-rs
+[submodule "modules/cockatiel_module-event_window-rs"]
+	path = modules/cockatiel_module-event_window-rs
+	url = https://github.com/vulbyte/cockatiel_module-event_window-rs
+[submodule "modules/cockatiel_module-fish-rs"]
+	path = modules/cockatiel_module-fish-rs
+	url = https://github.com/vulbyte/cockatiel_module-fish-rs
+[submodule "modules/cockatiel_module-obs_adapter-rs"]
+	path = modules/cockatiel_module-obs_adapter-rs
+	url = https://github.com/vulbyte/cockatiel_module-obs_adapter-rs
+[submodule "modules/cockatiel_module-predictions-rs"]
+	path = modules/cockatiel_module-predictions-rs
+	url = https://github.com/vulbyte/cockatiel_module-predictions-rs
+[submodule "modules/cockatiel_module-suggestion_box-rs"]
+	path = modules/cockatiel_module-suggestion_box-rs
+	url = https://github.com/vulbyte/cockatiel_module-suggestion_box-rs
+[submodule "modules/cockatiel_module-translation-rs"]
+	path = modules/cockatiel_module-translation-rs
+	url = https://github.com/vulbyte/cockatiel_module-translation-rs
+[submodule "modules/cockatiel_module-user_config-rs"]
+	path = modules/cockatiel_module-user_config-rs
+	url = https://github.com/vulbyte/cockatiel_module-user_config-rs
+[submodule "modules/cockatiel_module-user_management-rs"]
+	path = modules/cockatiel_module-user_management-rs
+	url = https://github.com/vulbyte/cockatiel_module-user_management-rs
+[submodule "modules/cockatiel_module-web_chat-rs"]
+	path = modules/cockatiel_module-web_chat-rs
+	url = https://github.com/vulbyte/cockatiel_module-web_chat-rs
+[submodule "modules/cockatiel_module-web_control-rs"]
+	path = modules/cockatiel_module-web_control-rs
+	url = https://github.com/vulbyte/cockatiel_module-web_control-rs

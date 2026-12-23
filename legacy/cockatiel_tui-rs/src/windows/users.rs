@@ -36,8 +36,8 @@ struct Dialog {
 
 #[derive(Debug, Clone)]
 enum DialogMode {
-    Commend,
-    Reprimand,
+    Merit,
+    Demerit,
     Ban,
     TimeoutDuration,
     TimeoutReason { duration_secs: i64 },
@@ -258,12 +258,12 @@ impl UsersWindow {
                     return Some(Action::Noop);
                 }
                 let action = match d.mode {
-                    DialogMode::Commend => Action::UserQuery(
-                        "userdb_commendation".into(),
+                    DialogMode::Merit => Action::UserQuery(
+                        "userdb_merit".into(),
                         serde_json::json!({ "uuid7": uuid7, "reason": input }).to_string(),
                     ),
-                    DialogMode::Reprimand => Action::UserQuery(
-                        "userdb_reprimand".into(),
+                    DialogMode::Demerit => Action::UserQuery(
+                        "userdb_demerit".into(),
                         serde_json::json!({ "uuid7": uuid7, "reason": input }).to_string(),
                     ),
                     DialogMode::Ban => Action::UserQuery(
@@ -472,12 +472,12 @@ impl UsersWindow {
             ),
             Span::styled(
                 format!(
-                    "   rank {}   lifetime {}   {} msgs   +{} commended  -{} reprimanded",
+                    "   rank {}   lifetime {}   {} msgs   +{} merited  -{} demerited",
                     selected.rank,
                     selected.total_score,
                     selected.messages_sent,
-                    selected.commendations,
-                    selected.reprimands
+                    selected.merits,
+                    selected.demerits
                 ),
                 Style::default().fg(Color::DarkGray),
             ),
@@ -617,7 +617,7 @@ impl UsersWindow {
     fn hotkey_text(&self) -> String {
         let mut text = "nav:[j|k|g|G]  filter:[/]  open:[Enter]  pane:[Tab]".to_string();
         if self.focus == Focus::Detail {
-            text.push_str("  commend:[c]  reprimand:[r]  ban:[b]  timeout:[t]  roles:[1-4]  notes:[n]  del:[d]  values:[v]");
+            text.push_str("  merit:[c]  demerit:[r]  ban:[b]  timeout:[t]  roles:[1-4]  notes:[n]  del:[d]  values:[v]");
         }
         text.push_str("  quit:[q|esc]");
         text
@@ -666,8 +666,8 @@ impl UsersWindow {
 
 fn dialog_title(mode: &DialogMode) -> &'static str {
     match mode {
-        DialogMode::Commend => "commend",
-        DialogMode::Reprimand => "reprimand",
+        DialogMode::Merit => "merit",
+        DialogMode::Demerit => "demerit",
         DialogMode::Ban => "ban",
         DialogMode::TimeoutDuration => "timeout",
         DialogMode::TimeoutReason { .. } => "timeout",
@@ -890,9 +890,9 @@ impl Window for UsersWindow {
             KeyCode::Char('c') if self.focus == Focus::Detail => {
                 self.selected_user(stats).map(|u| {
                     self.open_dialog(
-                        DialogMode::Commend,
+                        DialogMode::Merit,
                         u,
-                        "commendation reason (optional):".to_string(),
+                        "merit reason (optional):".to_string(),
                     );
                     Action::Noop
                 })
@@ -900,9 +900,9 @@ impl Window for UsersWindow {
             KeyCode::Char('r') if self.focus == Focus::Detail => {
                 self.selected_user(stats).map(|u| {
                     self.open_dialog(
-                        DialogMode::Reprimand,
+                        DialogMode::Demerit,
                         u,
-                        "reprimand reason (optional):".to_string(),
+                        "demerit reason (optional):".to_string(),
                     );
                     Action::Noop
                 })
@@ -1006,8 +1006,8 @@ mod tests {
             is_admin: false,
             is_owner: false,
             score,
-            commendations: 0,
-            reprimands: 0,
+            merits: 0,
+            demerits: 0,
             channels: Vec::new(),
             flags: "{}".to_string(),
             total_score: score,

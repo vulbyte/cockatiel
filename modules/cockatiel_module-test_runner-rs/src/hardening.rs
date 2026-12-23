@@ -223,6 +223,7 @@ pub async fn run_hardening_suite(cli: &Cli) -> Vec<Metrics> {
     c8_send_to_platforms_actor(cli, &mut m).await;
     c9_sql_injection(cli, &mut m).await;
     c10_prompt_impersonation(cli, &mut m).await;
+    c11_engine_shutdown_denied(cli, &mut m).await;
 
     m.finalize();
     vec![m]
@@ -414,8 +415,8 @@ async fn c5_test_archive(cli: &Cli, m: &mut Metrics) {
     );
 }
 
-/// C6 — chat_commend / chat_reprimand from a module that isn't the owner must
-/// be denied (they're gated to the commend/reprimand modules).
+/// C6 — chat_merit / chat_demerit from a module that isn't the owner must
+/// be denied (they're gated to the merit/demerit modules).
 async fn c6_chat_rating_gate(cli: &Cli, m: &mut Metrics) {
     let start = Instant::now();
     let mut sess = match auth_as_module(cli, "banned-words").await {
@@ -425,14 +426,14 @@ async fn c6_chat_rating_gate(cli: &Cli, m: &mut Metrics) {
             return;
         }
     };
-    let r1 = expect_denied(&mut sess, "chat_commend", r#"{"platform":"test","handle":"x","actor":{"handle":"y"}}"#).await;
-    let r2 = expect_denied(&mut sess, "chat_reprimand", r#"{"platform":"test","handle":"x","actor":{"handle":"y"}}"#).await;
+    let r1 = expect_denied(&mut sess, "chat_merit", r#"{"platform":"test","handle":"x","actor":{"handle":"y"}}"#).await;
+    let r2 = expect_denied(&mut sess, "chat_demerit", r#"{"platform":"test","handle":"x","actor":{"handle":"y"}}"#).await;
     m.push_detail(
         "c6_chat_rating_gate",
         r1.is_ok() && r2.is_ok(),
         start.elapsed().as_millis(),
         0.0, 0.0, 0.0,
-        format!("commend={} reprimand={}", r1.is_ok(), r2.is_ok()),
+        format!("merit={} demerit={}", r1.is_ok(), r2.is_ok()),
     );
 }
 
@@ -533,6 +534,7 @@ async fn c10_prompt_impersonation(cli: &Cli, m: &mut Metrics) {
         EnginePayload::PromptResponse(PromptResponse {
             prompt_id_uuid7: "00000000-0000-0000-0000-000000000000".into(),
             accepted: true, reason: String::new(),
+            values: Default::default(),
         }),
     );
     let sent = send_split(&mut sess.write, &bogus).await.is_ok();
@@ -544,6 +546,39 @@ async fn c10_prompt_impersonation(cli: &Cli, m: &mut Metrics) {
     );
     let alive = send_split(&mut sess.write, &q).await.is_ok() && recv_frame(&mut sess, 2000).await.is_ok();
     m.push_detail("c10_prompt_impersonation", sent && alive, start.elapsed().as_millis(), 0.0, 0.0, 0.0, "bogus prompt ignored; engine alive");
+}
+
+/// C11 — the test runner must not be able to shut down the engine it is
+/// timing. The gate is by name (`not the TUI`), even when the engine's own
+/// `shutdown_on_request` flag is enabled.
+async fn c11_engine_shutdown_denied(cli: &Cli, m: &mut Metrics) {
+    let start = Instant::now();
+    let mut sess = match auth_as_test_runner(cli).await {
+        Ok(x) => x,
+        Err(e) => {
+            m.push_detail("c11_engine_shutdown_denied", false, 0, 0.0, 0.0, 0.0, e);
+            return;
+        }
+    };
+    let outcome = expect_denied(
+        &mut sess,
+        "engine_shutdown",
+        r#"{"source":"tui-remove-engine"}"#,
+    )
+    .await;
+    let ok = match &outcome {
+        Ok(err) => err.contains("not the TUI"),
+        Err(_) => false,
+    };
+    m.push_detail(
+        "c11_engine_shutdown_denied",
+        ok,
+        start.elapsed().as_millis(),
+        0.0,
+        0.0,
+        0.0,
+        outcome.unwrap_or_else(|e| e),
+    );
 }
 
 #[cfg(test)]

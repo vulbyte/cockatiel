@@ -104,22 +104,157 @@ the module that owns them. A module subscribes by sending a `Commands` payload
 catch-all (it receives everything). `alert_on_unknown_command` opts it into the
 apology reply when a user tries an unregistered command under one of its flags.
 
-Syntax: `<command_flag><command> <flag:value(optional)> <args>` — e.g.
-`!reprimand @user saying offensive things` or `!tts -p 2 -r 1.4 -v 88 hey!`.
-Flag names ship without the `-` (the engine strips it); both `-p 2` and `-p:2`
-are accepted, bare `-d` is a boolean. Flag values are validated against the
-owner's registered `Flag` definitions (`ANY`/`OPTIONS`/`RANGE`).
+**Global command token (engine-authoritative):** engine config `command_token`
+defaults to `"!"`. Any non-empty string with no whitespace or control
+characters is accepted (ASCII expected; UTF-8 is unofficial), and invalid values
+fall back to `"!"`. Module/adapter registration `command_flag` values are
+normalized/ignored for routing (registration sends an empty flag and the engine
+normalizes it to the global token); per-module `command_flag` config and README
+documentation have been pruned and the key is deprecated — modules no longer
+read, backfill or write it, and old configs containing it are tolerated and
+ignored. The engine parses `<token><command>`, routes to
+subscribed/alerting/catch-all modules, and handles `<token>help` and
+`<token><target> restart`. The token hot-reloads: a watcher polls
+`command_token` config about once a second, hot-updates the registry, logs
+`[engine] command token changed to ...`, and actively pushes a
+`DatabaseQueryResult` with reserved `query_id = "engine_command_token"` and
+JSON blob `{"command_token":"<token>"}` to every connected authenticated
+module/adapter. It is also exposed as `command_token` in `engine_info` and
+injected as `COCKATIEL_COMMAND_TOKEN` into launched module env (terminal launches
+too; background builds use the snapshot taken at build start). Persisted
+`command_aliases.json` records aliases under the current token; unknown/supervised
+listings render the current token.
 
-Flow: does the message start with a registered flag? → is the command known?
-→ route it **only** to the owning module + catch-alls (skips the rest of the
-preprocess fanout). The parsed `Command` (with flag values) rides on
-`ChatMessage.command` for downstream modules. `!help` lists every registered
-command. What a module returns depends on its position: pre-process can return
-anything, in-process expects a message, post-process can return anything.
+Syntax: `<token><command> <flag:value(optional)> <args>` — e.g. (with the default
+token) `!demerit @user saying offensive things` or
+`!tts -p 2 -r 1.4 -v 88 hey!`. Flag names ship without the `-` (the engine
+strips it); both `-p 2` and `-p:2` are accepted, bare `-d` is a boolean. Flag
+values are validated against the owner's registered `Flag` definitions
+(`ANY`/`OPTIONS`/`RANGE`).
 
-Note: the engine's `!help` and invalid-command replies target the **source
+`Command.raw_args` (additive proto field 5) carries the exact trimmed text after
+`<token><command>`; the engine populates it from `parse_command`, and standalone
+commands preserve supplied `raw_args`. All command modules and the four adapters
+read `cmd.raw_args` for arguments and no longer scan `raw_message` for the
+command prefix (`raw_message` remains for display/non-command content and
+moderation); modules use the engine `cmd.command_flag` for help/usage/display.
+The additive field is synced to the JS/Python proto copies in `cockatiel_lib`.
+
+Flow: does the message start with the engine command token? → is the command
+known? → route it **only** to the owning module + catch-alls (skips the rest of
+the preprocess fanout). The parsed `Command` (with flag values and `raw_args`)
+rides on `ChatMessage.command` for downstream modules. `<token>help` lists every
+registered command. What a module returns depends on its position: pre-process
+can return anything, in-process expects a message, post-process can return
+anything.
+
+Note: the engine's `<token>help` and invalid-command replies target the **source
 channel** (the message's `channel_id` flows to `SendToPlatforms`; multi-channel
 adapters route it, single-channel adapters are unaffected).
+
+**Built-in restart:** admins/owners (`UserData.is_admin || is_owner`, checked
+only after successful user-DB enrichment so the decision uses trusted
+`user_data`) can restart any engine-supervised module from chat with
+`<command_token><existing command> restart` (e.g. `!roll restart`, `!fish
+restart`) or `<command_token><manifest name> restart` for modules without a chat
+command (e.g. `!twitch-adapter restart`, `!web-chat restart`). The engine's
+global `command_token` is authoritative (registration `command_flag` values are
+normalized and ignored for routing); `<token>help` takes precedence and extra
+args are not treated as restart. The case-insensitive target resolves in order:
+discovered manifest/module name → live `CommandRegistry` owner → persisted
+`command_aliases.json` per-`(flag, command_name)` alias fallback (next to
+`config.json`/`modules.json`, recorded whenever modules register commands under
+the current token; legacy `{module:[names]}` files migrate as `!` aliases;
+unique matches only). The alias fallback lets crashed modules with different
+command words (`!bannedwords`, `!screen`, `!pred`) still be restarted.
+Unknown targets reply using the current token and list all supervised modules
+with their aliases (alias list truncated if long; adapters/displays/crashed
+modules included; core components like tui/user-db/test-runner/launcher are not
+supervised); non-admin/owner attempts get a denial reply.
+
+**In-use confirmation:** if the resolved module is currently connected/running/
+building/restarting, the restart is not immediate — chat warns the module is in
+use and asks the same admin/owner to reply `y`/`yes` or `n`/`no` on the same
+platform/channel within the confirmation timeout (`restart_confirm_timeout_secs`,
+default 60s). Pending confirmations live in engine state keyed
+by expiry and user/channel/platform; `y`/`n` replies trigger trusted user-DB
+enrichment and are consumed engine-side (never routed to modules). `yes`
+proceeds with the restart, `no` cancels; expired, wrong-user, untracked or
+non-admin replies fail closed. Not-in-use modules restart immediately without a
+prompt.
+
+On acceptance the engine flushes its immediate reply to the adapter socket via
+an engine outbound flush barrier (a sentinel intercepted by the connection
+writer), waits a 200 ms post-flush grace, then gracefully stops the target: a
+live session gets protocol `Shutdown` and up to ~2s to disconnect; tracked
+children/builds are stopped/cancelled; an untracked module still connected after
+shutdown aborts the relaunch (no duplicate spawn) and reports failure. Twitch,
+Kick, Discord and YouTube adapters drain their internal outbound platform-send
+queues FIFO (drain marker + bounded timeout/ack) on protocol `Shutdown` before
+exiting, so restart replies are not dropped. If a previously connected module
+never reconnects chat gets a follow-up failure; when the new instance connects
+chat gets `` `module` restarted. `` (timeouts from the engine config: direct
+connect 60s, build 600s, early failure after 2s for non-terminal modules; see
+the restart-timeout table above). A manual-restart hold
+keeps profile reconcile from racing stop/start during restart/rebuild (refreshed
+during long builds, expiry-based fallback).
+
+**Manual restart override:** an admin restart command for a module that is
+disabled in the active profile (or `live_only` while offline) assumes the admin
+wants it launched. After a successful start/relaunch the module is marked
+manually running in `ProcessTable`; profile reconcile treats it as wanted (won't
+stop it) until the engine restarts, the module is explicitly stopped/deleted
+(lifecycle `module_stop`/`module_delete` clears the override), or the active
+profile changes. Overrides are profile-scoped: until a profile switch, a
+restarted out-of-profile module keeps running; switching to a profile that
+omits it clears the override and stops it, while a profile that includes it
+keeps it running normally. Auto active-name transitions (`not_live` <->
+`currently_live`) also count as a profile switch. The override is in-memory
+only — an engine restart resets it — and survives restart-hold expiry and
+internal stop/relaunch during `start`.
+
+Rebuild behavior: a fresh prebuilt binary runs directly; a stale/missing/forced
+binary runs `build_command`/`build_flags` in the module dir (default `cargo
+build --release` for Cargo modules; e.g. term-chat `bash build.sh`) in a
+background Tokio task. `start_module` returns `building=true` immediately;
+failure logs the build output tail and rolls back a stale prebuilt binary (a
+missing one is not launched). A fresh per-launch JWT is minted at final spawn;
+stop/delete/shutdown cancel in-flight builds; duplicate aliases sharing a source
+dir dedupe builds. Manual restarts are staleness-aware by default (`force=false`):
+chat restart and `module_restart` rebuild only when the source is outdated, and
+relaunch if up to date. Explicit `"force": true` in `module_start`/`module_restart`
+payloads still forces a rebuild; `"force": false` is explicit false/default.
+`module_list` and profile reconcile see explicit building state.
+
+Staleness inputs include Cargo files (`Cargo.toml`, `Cargo.lock`, `build.rs`,
+`root_file`, recursive `src`/build scripts), `include_str!`/`include_bytes!`/
+`include_dir!` targets (relative to the source file, safe lexical normalization,
+excluding runtime/manifest names such as `config.json`,
+`cockatiel_module_info.json`, `*.test.json`), root `*.proto`, build.rs
+`cargo:rerun-if-changed=` targets, and recursive local Cargo `path = "..."`
+dependencies (including shared `cockatiel_lib/rust/cockatiel-client`/
+`cockatiel-proto` and proto's build.rs rerun target; bounded traversal handling
+cycles/symlinks/ignored dirs). Runtime config/data (config.json, `*.db`, logs,
+`.env`, images/clips/cache), `target/`, `.git`, `node_modules`, and hidden files
+stay ignored. Git-rev dependencies remain untracked by mtime (use force rebuild).
+
+### Engine config: command token and restart timeouts
+
+`cockatiel_engine-rs/config.json` holds `command_token` (default `"!"`) and the
+restart-flow timeouts below. These tune restart timing, are backfilled with
+defaults when missing on load, and persisted.
+
+| Key | Default | Purpose |
+|---|---:|---|
+| `command_token` | `"!"` | Global command prefix (`<token><command>`) |
+| `restart_grace_ms` | `200` | Grace after flushing the reply before stopping |
+| `restart_shutdown_timeout_secs` | `2` | Wait for graceful protocol `Shutdown` disconnect |
+| `restart_child_settle_secs` | `1` | Settle wait after stopping children |
+| `restart_early_fail_settle_secs` | `2` | Early-failure detection wait for non-terminal modules |
+| `restart_direct_timeout_secs` | `60` | Wait for a direct relaunch to reconnect |
+| `restart_build_timeout_secs` | `600` | Wait for a rebuild/relaunch to reconnect |
+| `restart_confirm_timeout_secs` | `60` | In-use confirmation `y`/`n` expiry |
+| `restart_hold_secs` | `120` | Manual-restart hold against profile reconcile |
 
 ## Module manifest reference
 Each module in `modules/` (or anywhere the TUI searches) declares a `cockatiel_module_info.json` telling Cockatiel how to launch it, what it does, and where it plugs into the pipeline. It is parsed with **strict JSON** (`serde_json`) — no comments. Modules that connect remotely, or are managed by another application (e.g. in-game communication), don't need a manifest.
@@ -137,7 +272,11 @@ Fields:
   - `output` — a display/consumer module; treated as `postprocess` in the pipeline ordering.
 - `root_file` — the file the launcher needs to run.
 - `launch_command` — the command to run it (`cargo run`, `python3`, `node`, …). Empty string for a prebuilt compiled binary.
-- `command_flags` — extra flags appended to the launch command.
+- `command_flags` — extra flags appended to the launch command. (Not to be
+  confused with the removed/deprecated per-module `command_flag` config:
+  module/adapter `command_flag` values are legacy/ignored for routing — the
+  engine's global `command_token` is authoritative, and modules use the engine
+  `cmd.command_flag` for help/usage/display.)
 - `autostart` — whether Cockatiel should consider the module safe to launch automatically once configured. (Note: the TUI currently starts all modules disabled; this flag is honored for registry/ordering and crash-loop handling.)
 - `terminal` — launch the module in its own terminal window (term-chat, audit-viewer).
 - `credentials` — declared secrets/settings the operator fills in via the TUI credential prompts. Each entry has `key`, `label`, `sensitive` (masked on screen), `list`, `optional`, and `env` (the environment-variable name it maps to). Sensitive fields are stored in the module's `.env`; non-sensitive fields go in `config.json`.
@@ -201,7 +340,7 @@ Example (strict JSON):
 
 **Pipeline.** An adapter sends a message into the engine, which inserts it into the timeline database as `queued`, then runs the 5-state chain: `queued` → pre-process fanout (concurrent) → in-process chain (sequential) → post-process fanout (concurrent) → marked `complete`. Every stage is acked; the timeline table *is* the queue, so a restart just re-queues anything still in flight. Messages flagged for audit are held (`audit` status) until a moderator approves (→ `complete`) or rejects (→ `failed`, row kept). Errors land in the timeline with `failed` status for later review. Displays (term-chat, audit-viewer) connect as post-process/output consumers and render the finished messages.
 
-**User database.** `cockatiel_user_database-rs` (now a submodule of the engine at `cockatiel_engine-rs/modules/cockatiel_user_database-rs`) is a separate WebSocket service holding users, scores, roles, and per-user key/values. The engine is its only privileged client; mod commands (`commend`, `reprimand`, `ban`, `timeout`) map onto it. Platform roles (owner/mod/sponsor) are verified on login and merged with the user-db tier. User ranks are 0-1 floats computed server-side by the user-db (see `compute_rank`); the tier NAME displayed for a rank comes from the repo-root `rank_chart.json`, shared by the engine, the TUI and term-chat.
+**User database.** `cockatiel_user_database-rs` (now a submodule of the engine at `cockatiel_engine-rs/modules/cockatiel_user_database-rs`) is a separate WebSocket service holding users, scores, roles, and per-user key/values. The engine is its only privileged client; mod commands (`merit`, `demerit`, `ban`, `timeout`) map onto it. Platform roles (owner/mod/sponsor) are verified on login and merged with the user-db tier. User ranks are 0-1 floats computed server-side by the user-db (see `compute_rank`); the tier NAME displayed for a rank comes from the repo-root `rank_chart.json`, shared by the engine, the TUI and term-chat.
 
 **TUI as supervisor.** `modules/cockatiel_module-tui_v2-rs` (the v2 TUI — a Blender-inspired
 BSP layout engine) is the operator's control surface. It launches the engine +

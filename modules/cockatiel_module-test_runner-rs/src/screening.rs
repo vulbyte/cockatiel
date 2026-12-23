@@ -200,7 +200,7 @@ async fn command_flood(cli: &Cli, m: &mut Metrics) {
                 raw_message: Some(ChatMessage {
                     platform: "test".into(),
                     raw_data: vec![],
-                    raw_message: format!("!reprimand @target flood {}", i),
+                    raw_message: format!("!demerit @target flood {}", i),
                     user_uuid7: String::new(),
                     command: None,
                     user_data: None,
@@ -251,7 +251,7 @@ async fn incorrect_commands(cli: &Cli, m: &mut Metrics) {
     tokio::time::sleep(Duration::from_millis(200)).await;
     let bad = [
         "!", "!!", "!   ", "!unknown", "!tts -p -p -p", "!tts -", "!tts -p:", "!💥",
-        "!reprimand", "!reprimand    ", "!tts -p 2 -r 1.4 -v 88", "!help", "!tts \"quoted",
+        "!demerit", "!demerit    ", "!tts -p 2 -r 1.4 -v 88", "!help", "!tts \"quoted",
         "!tts -p\n2", "!tts\t-p\t2", "!tts -x 999999999999999999999999",
     ];
     let start = Instant::now();

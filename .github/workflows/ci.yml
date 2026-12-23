@@ -37,8 +37,8 @@ jobs:
           cat > modules.json <<'EOF'
           [
             {"name": "banned-words", "auto_auth": true, "position": "preprocess", "priority": 100},
-            {"name": "commend", "auto_auth": true, "position": "preprocess", "priority": 100},
-            {"name": "reprimand", "auto_auth": true, "position": "preprocess", "priority": 100},
+            {"name": "merit", "auto_auth": true, "position": "preprocess", "priority": 100},
+            {"name": "demerit", "auto_auth": true, "position": "preprocess", "priority": 100},
             {"name": "stress-test", "auto_auth": true, "position": "preprocess", "priority": 100},
             {"name": "score-messages", "auto_auth": true, "position": "preprocess", "priority": 100},
             {"name": "language-constrainer", "auto_auth": true, "position": "preprocess", "priority": 100},
@@ -59,7 +59,7 @@ jobs:
       - name: Build test-runner + eligible modules (for the probe/soak suites)
         run: |
           cargo build --manifest-path modules/cockatiel_module-test_runner-rs/Cargo.toml
-          for m in banned_words commend reprimand stress_test score_messages language_constrainer term_chat audit_viewer events; do
+          for m in banned_words merit demerit stress_test score_messages language_constrainer term_chat audit_viewer events; do
             cargo build --release --manifest-path modules/cockatiel_module-$m-rs/Cargo.toml || true
           done
 

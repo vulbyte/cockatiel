@@ -136,10 +136,17 @@ handshake (`auth.rs`).
      queries, gated to `surface:control`, dispatching to `module_lifecycle` in
      `queries.rs` against a shared `ProcessTable`. Uses the manifest
      `launch_command`/`command_flags` path (no binary-route/rebuild yet).
-   - **Done (launch env):** the engine injects `COCKATIEL_TLS_CERT`,
-     `COCKATIEL_DATA_DIR`, and `COCKATIEL_MODULE_DATA_DIR` when spawning, so a
-     module can reach the engine over WSS and resolve its own data dir (rank
-     chart + module paths are inherited from the engine's environment).
+    - **Done (launch env):** the engine injects `COCKATIEL_TLS_CERT`,
+      `COCKATIEL_DATA_DIR`, and `COCKATIEL_MODULE_DATA_DIR` when spawning, so a
+      module can reach the engine over WSS and resolve its own data dir (rank
+      chart + module paths are inherited from the engine's environment). It
+      also injects the normalized `COCKATIEL_COMMAND_TOKEN` (terminal launches
+      too; background builds use the snapshot taken at build start). A live
+      watcher polls `command_token` config (~1s), hot-updates the registry, logs
+      `[engine] command token changed to ...`, and actively pushes a
+      `DatabaseQueryResult` with reserved `query_id = "engine_command_token"`
+      and JSON blob `{"command_token":"<token>"}` to every connected
+      authenticated module/adapter (also exposed via `engine_info`/reconnect).
    - **Done (TUI switchover):** the TUI's `request_launch` and `StopModule`
      now send `module_start`/`module_stop` to the engine instead of spawning/
      killing module children locally; `ws_command_tx` is threaded through the
@@ -149,17 +156,91 @@ handshake (`auth.rs`).
      a later increment.
    - **Done (launch resolution):** `resolve_launch` runs a prebuilt binary from
      the module data dir when the manifest's `binary` route resolves, else
-     falls back to `launch_command` (`cargo run`). Rebuild-on-demand and
-     stale-process reaping remain follow-ups.
+     falls back to `launch_command` (`cargo run`). Stale-process reaping
+     remains a follow-up.
+    - **Done (rebuild-on-demand):** launch checks staleness against the prebuilt
+      binary — Cargo files, `include_str!`/`include_bytes!`/`include_dir!`
+      targets, root `*.proto`, build.rs `cargo:rerun-if-changed=` targets, and
+      recursive local Cargo `path = "..."` deps (shared client/proto included;
+      runtime config/data, `target/`, `.git`, `node_modules`, hidden ignored;
+      git-rev deps untracked by mtime). A fresh binary runs directly;
+      stale/missing/forced binaries run `build_command`/`build_flags` in the
+      module dir in a background Tokio task, `start_module` returns
+      `building=true`, failure logs output tail and rolls back a stale prebuilt
+      (missing is not launched); builds are deduped per source dir and cancelled
+      by stop/delete/shutdown. `force: true` accepted in `module_start`/
+      `module_restart`; `module_list`/profile reconcile see building state. A
+      manual-restart hold prevents profile reconcile racing stop/start.
+      `module_restart` stays control-surface-only; chat restart is an internal
+      engine path.
+    - **Done (chat restart):** engine-side `<command_token><module-or-command>
+      restart` (handled centrally at ingest after user-data enrichment) restarts
+      any engine-supervised module; admin/owner-gated (`is_admin || is_owner`)
+      only after successful enrichment with trusted `user_data`, denial replies,
+      and an unknown-target list (using the current token) of supervised modules
+      with their aliases (truncated if long). The prefix is the engine's global
+      `command_token` (default `!`; registration sends an empty flag which the
+      engine normalizes to the global token; per-module `command_flag` config
+      and README documentation were pruned and old keys are tolerated/ignored);
+      aliases persist per
+      `(flag, command_name)` under the current token and legacy
+      `{module:[names]}` files migrate as `!` aliases. Case-insensitive target
+      resolves manifest/module name → live command owner → persisted alias
+      unique fallback. If the module is in use (connected/running/building/
+      restarting) restart waits for the same admin/owner to confirm
+      `y`/`yes`/`n`/`no` on the same platform/channel within 60s (engine-stored
+      expiry + user/channel/platform key; replies consumed engine-side after
+      trusted user-DB enrichment; expired/wrong-user/untracked/non-admin fail
+      closed); not-in-use modules restart immediately. Manual restart (chat
+      restart and `module_restart`) is staleness-aware by default
+      (`force=false`: rebuild only when source is outdated, relaunch if up to
+      date); explicit `"force": true` in `module_start`/`module_restart`
+      payloads still forces a rebuild, and `"force": false` is explicit
+      false/default. Replies
+      first via an engine outbound flush barrier, waits 200 ms, then gracefully
+      stops (protocol `Shutdown` ~2s wait; tracked children/builds cancelled;
+      untracked lingering modules abort relaunch to prevent duplicate spawn);
+      Twitch/Kick/Discord/YouTube adapters drain their outbound platform queues
+      FIFO on `Shutdown` before exiting so replies are not dropped. Relaunches
+      with a fresh per-launch JWT. Chat gets post-restart success/failure
+      replies. The global `command_token` hot-reloads (TUI `ENGINE_CONFIG_KEYS`
+      updated; ~1s config watcher logs `[engine] command token changed to ...`
+      and pushes `engine_command_token` `DatabaseQueryResult`
+      `{"command_token":"<token>"}` to every connected authenticated
+      module/adapter), is exposed as `command_token` in `engine_info`, and
+      unknown/supervised listings render the current token. Manual restart
+      override: an admin restart for a module disabled in the active profile (or
+      `live_only` while offline) assumes the admin wants it launched; after a
+      successful start/relaunch it is marked manually running in `ProcessTable`
+      and profile reconcile treats it as wanted (won't stop it) until engine
+      restart, explicit stop/delete (lifecycle `module_stop`/`module_delete`
+      clears it), or an active-profile change. Overrides are profile-scoped:
+      until a profile switch a restarted out-of-profile module keeps running;
+      switching to a profile omitting it clears the override and stops it in
+      the same reconcile tick, while a profile including it keeps it running
+      normally (auto `not_live`/`currently_live` transitions count as switches).
+      In-memory only. Restart timeouts are tunable
+      via engine config (`restart_grace_ms`, `restart_shutdown_timeout_secs`,
+      `restart_child_settle_secs`, `restart_early_fail_settle_secs`,
+      `restart_direct_timeout_secs`, `restart_build_timeout_secs`,
+      `restart_confirm_timeout_secs`, `restart_hold_secs`; backfilled/persisted).
    - **Done (autostart + live-only):** the engine autostarts `autostart`
      modules at boot, and a supervision task reconciles `live_only` modules
      against aggregate stream liveness (`stream_live`, `any_stream_live`) on
-     `stream_live_check_secs` (default 30). The TUI shows a `LIVE` column
+     `stream_live_check_secs` (default 30). Profile reconcile also treats
+     manually restarted modules as wanted (see manual restart override above).
+     The TUI shows a `LIVE` column
      (`Shift+L` toggles, writing the manifest's `live_only` flag).
-   - **Next:** rebuild-on-demand, stale-process reaping, engine-side
-     crash-restart, and the headless bootstrap + web UI.
+   - **Next:** stale-process reaping, engine-side crash-restart, and the
+     headless bootstrap + web UI.
 2. **Autostart migration** — engine boots autostart modules; TUI drops
    `auto_start_once`.
+   - **Done:** the TUI's `auto_start_once` no longer launches autostart modules
+     (the engine owns that — see "Done (autostart + live-only)" above). It only
+     opens a credential session for an autostart module still missing required
+     credentials and resumes the paused pipeline. This closes the double-launch
+     that opened two terminal windows for `terminal: true` autostart modules
+     (e.g. term-chat).
 3. **Live-only** — `live_only` manifest field, `stream_live` aggregate,
    configurable interval, start/stop on transitions.
 4. **Manifest + `.env` FS ownership** — engine writes manifests and each

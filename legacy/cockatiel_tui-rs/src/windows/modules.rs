@@ -4237,7 +4237,7 @@ mod engine_row_tests {
         let mut stats = stats_with(&[
             ("banned-words", "preprocess"),
             ("language-constrainer", "inprocess"),
-            ("reprimand", "inprocess"),
+            ("demerit", "inprocess"),
             ("twitch-adapter", "input"),
         ]);
         // Rolling averages (ms). banned-words is sub-ms; the two in-process
@@ -4245,7 +4245,7 @@ mod engine_row_tests {
         stats.module_entries.iter_mut().for_each(|m| match m.name.as_str() {
             "banned-words" => m.avg_ms = Some(0.4),
             "language-constrainer" => m.avg_ms = Some(7.3),
-            "reprimand" => m.avg_ms = Some(5.2),
+            "demerit" => m.avg_ms = Some(5.2),
             "twitch-adapter" => m.avg_ms = None,
             _ => {}
         });
@@ -4267,7 +4267,7 @@ mod engine_row_tests {
         assert!(line("banned-words").contains("<1ms"), "sub-ms must render as <1ms");
         assert!(line("language-constrainer").contains("7.3ms"), "avg must render with one decimal");
         assert!(line("language-constrainer").contains(" A "), "autostart marker must show after status");
-        assert!(!line("reprimand").contains(" A"), "non-autostart module must not show A");
+        assert!(!line("demerit").contains(" A"), "non-autostart module must not show A");
         assert!(!line("twitch-adapter").contains("ms"), "no timing yet renders no ms");
         // Category sum: 7.3 + 5.2 = 12.5 on the in-process header.
         assert!(
@@ -4303,7 +4303,7 @@ mod engine_row_tests {
         let mut stats = stats_with(&[
             ("banned-words", "preprocess"),
             ("language-constrainer", "inprocess"),
-            ("reprimand", "inprocess"),
+            ("demerit", "inprocess"),
             ("tts-service", "postprocess"),
         ]);
         stats.engine_status = "connected".to_string();
@@ -4311,7 +4311,7 @@ mod engine_row_tests {
         stats.module_entries.iter_mut().for_each(|m| match m.name.as_str() {
             "banned-words" => m.avg_ms = Some(15.7),
             "language-constrainer" => m.avg_ms = Some(7.3),
-            "reprimand" => m.avg_ms = Some(5.2),
+            "demerit" => m.avg_ms = Some(5.2),
             "tts-service" => m.avg_ms = Some(4.5),
             _ => {}
         });

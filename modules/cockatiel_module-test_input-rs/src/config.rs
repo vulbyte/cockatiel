@@ -40,8 +40,8 @@ pub struct TestInputConfig {
     pub rank_name: String,
     /// The user's score.
     pub score: i32,
-    pub commendations: i32,
-    pub reprimands: i32,
+    pub merits: i32,
+    pub demerits: i32,
     /// Name colour (an ANSI colour name or `#rrggbb`), empty = default.
     pub name_color: String,
 
@@ -82,8 +82,8 @@ impl Default for TestInputConfig {
             rank: 0.5,
             rank_name: String::new(),
             score: 0,
-            commendations: 0,
-            reprimands: 0,
+            merits: 0,
+            demerits: 0,
             name_color: String::new(),
 
             is_sponsor: false,

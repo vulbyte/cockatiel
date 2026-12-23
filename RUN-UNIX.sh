@@ -10,6 +10,12 @@
 # then launches the TUI. Everything stays inside this folder. Rust is required
 # to build: if it is missing the script offers to install it, and declining
 # simply exits (nothing else happens).
+#
+# Extra args are forwarded to the TUI. Run `--dev` (or `-d`) for dev mode:
+# every component reads/resets `dev-<config>` (seeded from `default-<config>`)
+# so config changes never persist between runs:
+#   ./RUN-UNIX.sh --dev        # or: bash RUN-MAC.command --dev
+#   ./RUN-UNIX.sh --dev --noclear   # keep dev configs (don't reset each run)
 
 set -euo pipefail
 
@@ -145,6 +151,21 @@ needs_build() {
   done
   return 1
 }
+
+# ── Build mode: release (silent, -O3) vs --dev (warnings shown) ───────────
+# A normal launch silences compiler warnings and pins -O3 for fast release
+# binaries. Passing `--dev` (or `-d`) leaves warnings visible for development.
+# RUSTFLAGS is inherited by the engine and the module `cargo run` builds it
+# spawns, so the policy applies consistently across the tree.
+IS_DEV=0
+for _arg in "$@"; do
+  case "$_arg" in
+    --dev|-d) IS_DEV=1 ;;
+  esac
+done
+if [ "$IS_DEV" -eq 0 ]; then
+  export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-Awarnings -C opt-level=3"
+fi
 
 # ── Build the core (release) ──────────────────────────────────────────────
 printf '\nBuilding Cockatiel (release). The first build takes several minutes.\n'

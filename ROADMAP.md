@@ -36,7 +36,7 @@ The v1 path to a complete, extensible chat engine. Done/pending reflects the liv
 - [x] One-file import: **gdScript** (paste-into-project folder; `preload("res://...")`) — `cockatiel_lib/gdscript/cockatiel_lib.gd`, codec self-test + live chain test under `godot --headless`.
 - [x] Test input module — the C/C#/gdScript clients each pass a live chain-dataflow test (ingest `MessagePreProcess` → timeline row verified), covering adapter→pre→in→post dataflow.
 - [x] **Engine command system** — modules register `<flag><command>` subscriptions via `commands_payload` (empty list = catch-all, receives everything; `alert_on_unknown_command` opts into the apology reply). The engine parses `<flag><command> -flag:value … args` (strips the `-`, accepts `-p 2` and `-p:2`, bare flags as booleans), attaches the parsed `Command` (with flag values) to `ChatMessage.command`, and routes a known command ONLY to its owner + catch-alls. Built-in `!help` lists registered commands; an invalid command on an alerting flag replies "sorry \<user\>, that command isn't valid…".
-- [x] **Chat ratings** — `chat_commend` / `chat_reprimand` engine queries (any verified user, gated to the two modules) backed by the user-db `rating_history` table (24h reprimand cooldown per giver→recipient, unit-tested). Modules: `cockatiel_module-commend-rs` (unlimited) + `cockatiel_module-reprimand-rs` (24h cooldown).
+- [x] **Chat ratings** — `chat_merit` / `chat_demerit` engine queries (any verified user, gated to the two modules) backed by the user-db `rating_history` table (24h demerit cooldown per giver→recipient, unit-tested). Modules: `cockatiel_module-merit-rs` (unlimited) + `cockatiel_module-demerit-rs` (24h cooldown).
 
 ### Pending
 - [x] **Adapter command migration** — twitch/kick/discord/youtube `!ban`/`!timeout` register via `commands_payload` and consume the engine-parsed command (routed with the parsed `Command` on `ChatMessage.command`); ingest-side raw parsing removed.
@@ -47,7 +47,7 @@ The v1 path to a complete, extensible chat engine. Done/pending reflects the liv
 
 ### Done
 - [x] `timeline_database` — config check + create, add event, get event. The timeline table *is* the message queue.
-- [x] `user_database` (`cockatiel_user_database-rs`, separate WS service) — config check/create/valid, init table, user control (read/write/delete), user value control (read/write/delete via uuid7), subprocess listening for: commend, reprimand, ban, timeout. Roles, scores, channels, and per-user key/values live here; the engine is its only privileged client.
+- [x] `user_database` (`cockatiel_user_database-rs`, separate WS service) — config check/create/valid, init table, user control (read/write/delete), user value control (read/write/delete via uuid7), subprocess listening for: merit, demerit, ban, timeout. Roles, scores, channels, and per-user key/values live here; the engine is its only privileged client.
 
 ## Checkpoint 3 — Platform modules
 
@@ -81,7 +81,7 @@ The v1 path to a complete, extensible chat engine. Done/pending reflects the liv
 - [x] Disable custom colors (global).
 - [x] Show user (with color) — toggles for username and color.
 - [x] Show platform — toggles for username and color.
-- [x] Show user status (sponsor/mod/admin/owner + commendation/reprimand) — toggle for user priv.
+- [x] Show user status (sponsor/mod/admin/owner + merit/demerit) — toggle for user priv.
 - [x] Show user rank (opal/trash/other derived from score) — toggle for display.
 - [x] Message easing — smooth bursts (target messages/minute, toggle; instant when idle).
 - [x] Emoji map (`emoji_map.json`, `:emoji_from_platform:` → emoji) — toggle.
@@ -89,7 +89,7 @@ The v1 path to a complete, extensible chat engine. Done/pending reflects the liv
 
 ### Pending
 - [x] Disappear after x seconds — implemented as `message_fade_secs` (0 = off) + `message_fade_mode` (`remove`|`dim`) in `chat_config.json`.
-- [x] Show user status: toggle for reprimand; toggle for colors — `show_reprimand` (compact red `R`, reads the enriched `reprimands` counter) + `show_status_color` (role badge letters).
+- [x] Show user status: toggle for demerit; toggle for colors — `show_demerit` (compact red `R`, reads the enriched `demerits` counter) + `show_status_color` (role badge letters).
 - [x] Show user rank: toggle for colors — `show_rank_color` (rank text).
 
 ## Checkpoint 6 — Mod tools
@@ -98,12 +98,12 @@ The v1 path to a complete, extensible chat engine. Done/pending reflects the liv
 - [x] `mod_chat` merged into `term_chat`; mod tools unlock after the operator logs in via a platform and is verified.
 - [x] Login via platform — Twitch browser OAuth, Kick OAuth+PKCE, YouTube Google OAuth — to verify the operator's perms (platform tier first, then the user DB).
 - [x] Engine double-checks every privileged command (`mod_*`, `SendToPlatforms`) against the user database before executing — no more viewer `!ban` hole.
-- [x] Show user status (sponsor/mod/admin/owner + commendation/reprimand) — toggle.
+- [x] Show user status (sponsor/mod/admin/owner + merit/demerit) — toggle.
 - [x] Show user rank (opal/trash/other) — toggle.
 - [x] Disable custom colors — toggle.
 - [x] Message easing — toggle + "smooth amount" slider (target messages/sec).
 - [x] Send message (appears as `cockatiel`; engine logs who sent it into the timeline).
-- [x] Mod actions from chat: ban / timeout / commend / reprimand (engine verifies the actor).
+- [x] Mod actions from chat: ban / timeout / merit / demerit (engine verifies the actor).
 - [x] Scrolling freezes the chat so a mod can act.
 - [x] Display images/gifs — toggle (`none` | `all`).
 - [x] Emoji map (`:emoji_from_platform:` map).
@@ -111,7 +111,7 @@ The v1 path to a complete, extensible chat engine. Done/pending reflects the liv
 
 ### Pending
 - [x] Disappear after x seconds — term-chat `message_fade_secs`/`message_fade_mode` (see Checkpoint 5).
-- [ ] `timeline_web_ui` (web/HTML+JS viewer): config check/create, get messages from user, user notes (get/display/adjust on type), get errors, get logs, get users by property (bans, commendations, reprimands, totalscore, etc.), display user properties.
+- [ ] `timeline_web_ui` (web/HTML+JS viewer): config check/create, get messages from user, user notes (get/display/adjust on type), get errors, get logs, get users by property (bans, merits, demerits, totalscore, etc.), display user properties.
 
 ## Checkpoint 7 — Extend modules and features
 

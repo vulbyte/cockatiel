@@ -48,8 +48,8 @@ pub struct UserSummary {
     pub is_admin: bool,
     pub is_owner: bool,
     pub score: i64,
-    pub commendations: i64,
-    pub reprimands: i64,
+    pub merits: i64,
+    pub demerits: i64,
     /// Channels as "platform:channel_id (handle)" display strings.
     pub channels: Vec<String>,
     pub flags: String,
@@ -534,8 +534,8 @@ fn parse_user(v: &serde_json::Value) -> Option<UserSummary> {
         is_admin: v.get("is_admin").and_then(|x| x.as_bool()).unwrap_or(false),
         is_owner: v.get("is_owner").and_then(|x| x.as_bool()).unwrap_or(false),
         score: v.get("score").and_then(|x| x.as_i64()).unwrap_or(0),
-        commendations: v.get("commendations").and_then(|x| x.as_i64()).unwrap_or(0),
-        reprimands: v.get("reprimands").and_then(|x| x.as_i64()).unwrap_or(0),
+        merits: v.get("merits").and_then(|x| x.as_i64()).unwrap_or(0),
+        demerits: v.get("demerits").and_then(|x| x.as_i64()).unwrap_or(0),
         channels,
         flags: v.get("flags").and_then(|x| x.as_str()).unwrap_or("{}").to_string(),
         total_score: v.get("total_score").and_then(|x| x.as_i64()).unwrap_or(0),
@@ -575,14 +575,14 @@ mod tests {
                 {
                     "uuid7": "u1", "username": "alice",
                     "is_sponsor": true, "is_moderator": false, "is_admin": true, "is_owner": false,
-                    "score": 60, "commendations": 10, "reprimands": 2,
+                    "score": 60, "merits": 10, "demerits": 2,
                     "channels": [{"platform": "twitch", "channel_id": "c1", "handle": "alice"}],
                     "flags": "{}", "created_at": 1, "updated_at": 2,
                 },
                 {
                     "uuid7": "u2", "username": "bob",
                     "is_sponsor": false, "is_moderator": false, "is_admin": false, "is_owner": false,
-                    "score": -20, "commendations": 0, "reprimands": 5,
+                    "score": -20, "merits": 0, "demerits": 5,
                     "channels": [], "flags": "{}", "created_at": 1, "updated_at": 2,
                 }
             ]
@@ -612,7 +612,7 @@ mod tests {
                 "user": {
                     "uuid7": "u1", "username": "alice",
                     "is_sponsor": false, "is_moderator": false, "is_admin": false, "is_owner": false,
-                    "score": 12, "commendations": 3, "reprimands": 1,
+                    "score": 12, "merits": 3, "demerits": 1,
                     "channels": [], "flags": "{}", "created_at": 1, "updated_at": 2,
                 }
             }),

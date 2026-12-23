@@ -18,6 +18,9 @@ the program does not need 64-bit precision.
 
 - Ranks are **0-1 floats** (`User.rank`, proto `float`). All gating/config
   compares **numbers**, never tier names.
+- Neutral reputation maps to `RankConfig.neutral_rank` (default **0.3**, so
+  new users land on copper). Rank-gated privileges default to at least 0.3;
+  tiers below 0.3 (lead/granite) are display-only, reachable via penalties.
 - Tier **names** (the mineral ladder Coal → Opal) exist ONLY in the repo-root
   `rank_chart.json`. The engine, the TUI and term-chat each read it; tier order
   in the file is arbitrary and consumers sort by `min` ascending (a rank maps
@@ -27,6 +30,14 @@ the program does not need 64-bit precision.
   template.
 - The TUI injects the chart path as `COCKATIEL_RANK_CHART` into the engine and
   module processes so every consumer reads the same names.
+
+## Documentation
+
+- Prefer readable code over prose, but **concise documentation is welcome** — a
+  module, non-obvious invariant, or "why" that code can't express is worth a few
+  lines. Do not write long or redundant docs.
+- Module READMEs document the command, config keys (table), and data files.
+- Keep `AGENTS.md` and per-module READMEs up to date when behaviour changes.
 
 ## Other
 

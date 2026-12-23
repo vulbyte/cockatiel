@@ -60,7 +60,10 @@ async fn run_once() -> Result<(), String> {
     let instance_uuid7 = client.instance_uuid7.clone();
     let (mut write, mut read) = client.stream.split();
 
-    let mut cfg = TestInputConfig::load_or_default_from(CONFIG_PATH);
+    // Dev mode: the connection SDK resolved/reset `dev-config.json` already;
+    // watch/load the same resolved file.
+    let cfg_path = cockatiel_client::devcfg::resolve(CONFIG_PATH).to_string_lossy().to_string();
+    let mut cfg = TestInputConfig::load_or_default_from(&cfg_path);
     eprintln!(
         "[test-input] connected as {} [{}] (rank={}, score={}, mod={}, admin={}, owner={})",
         module_name, instance_uuid7, cfg.rank, cfg.score, cfg.is_moderator, cfg.is_admin, cfg.is_owner
@@ -77,7 +80,7 @@ async fn run_once() -> Result<(), String> {
 
     let mut tick = tokio::time::interval(WATCH_INTERVAL);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let mut last_cfg_hash = config_hash(CONFIG_PATH);
+    let mut last_cfg_hash = config_hash(&cfg_path);
     let mut last_send = Instant::now();
 
     loop {
@@ -106,13 +109,13 @@ async fn run_once() -> Result<(), String> {
             _ = tick.tick() => {
                 // Config-change trigger.
                 if cfg.watch_config {
-                    let h = config_hash(CONFIG_PATH);
+                    let h = config_hash(&cfg_path);
                     if h != last_cfg_hash {
-                        cfg = TestInputConfig::load_or_default_from(CONFIG_PATH);
+                        cfg = TestInputConfig::load_or_default_from(&cfg_path);
                         // Re-hash AFTER the load: it backfills missing keys, which
                         // rewrites the file, and hashing before that would see the
                         // rewrite as a second change and inject twice.
-                        last_cfg_hash = config_hash(CONFIG_PATH);
+                        last_cfg_hash = config_hash(&cfg_path);
                         eprintln!("[test-input] config changed — re-injecting");
                         send_message(&mut write, &module_name, &instance_uuid7, &auth_token, &cfg).await?;
                         last_send = Instant::now();
@@ -169,8 +172,8 @@ fn build_chat(cfg: &TestInputConfig) -> ChatMessage {
         css.insert("rank".to_string(), cfg.rank_name.clone());
     }
     css.insert("score".to_string(), cfg.score.to_string());
-    css.insert("commendations".to_string(), cfg.commendations.to_string());
-    css.insert("reprimands".to_string(), cfg.reprimands.to_string());
+    css.insert("merits".to_string(), cfg.merits.to_string());
+    css.insert("demerits".to_string(), cfg.demerits.to_string());
     if !cfg.name_color.is_empty() {
         css.insert("color".to_string(), cfg.name_color.clone());
     }
@@ -189,9 +192,11 @@ fn build_chat(cfg: &TestInputConfig) -> ChatMessage {
             is_admin: cfg.is_admin,
             is_owner: cfg.is_owner,
             bans: Vec::new(),
-            commendations: Vec::new(),
+            merits: Vec::new(),
             styling: Some(UserStylingTemplate { css_properties: css }),
             platform_ids: HashMap::new(),
+            avatar_url: String::new(),
+            user_config: HashMap::new(),
         }),
         channel_id: cfg.channel_id.clone(),
     }

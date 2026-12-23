@@ -56,11 +56,29 @@ Apply to:
 `.gitignore` already ignores `target/`, so cached binaries are local-only and
 never committed.
 
+## Staleness inputs & limitations
+
+The engine's staleness check now covers more than the crate's own Cargo files:
+`include_str!`/`include_bytes!`/`include_dir!` targets (relative to the source
+file, safe lexical normalization, excluding runtime/manifest names such as
+`config.json`, `cockatiel_module_info.json`, `*.test.json`), root `*.proto`,
+build.rs `cargo:rerun-if-changed=` targets, and recursive local Cargo
+`path = "..."` dependencies (including shared `cockatiel_lib/rust/cockatiel-client`/
+`cockatiel-proto` and proto's build.rs rerun target; bounded traversal with
+cycles/symlinks/ignored dirs handled). Runtime config/data, `target/`, `.git`,
+`node_modules` and hidden files stay ignored.
+
+Remaining limitations:
+
+- Checks rely on mtime, so clock skew or coarse filesystem timestamps can miss
+  or spuriously trigger a rebuild.
+- Git-rev dependencies (`rev = ...`) are not tracked by mtime; manual restarts
+  (chat restart and `module_restart`) default to staleness-aware (`force=false`,
+  rebuild only if source is outdated) and accept explicit `"force": true`;
+  `module_start` also accepts `force: true` to force a rebuild.
+- CI release jobs still always clean-build; the gate is for local users.
+
 ## Open questions
 
 - Should the CI release jobs skip the gate entirely (always clean-build) or also
-  use it? (Recommendation: CI always clean-builds; the gate is for local users.)
-- Rebuilds from a dependency update inside a module's `src/` are caught by the
-  mtime check, but a change to a *path* dependency outside the crate (e.g.
-  `cockatiel-proto` for the engine) is not — decide whether to extend the mtime
-  check to include path-dependency sources.
+   use it? (Remerit: CI always clean-builds; the gate is for local users.)

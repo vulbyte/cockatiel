@@ -209,3 +209,10 @@ cockatiel_tui-rs/cockatiel_data.db*
 # TLS material (self-signed engine cert / private key) — never commit.
 *.pem
 *.key
+
+# Runtime term-chat configs (generated with defaults when missing)
+chat_config.json
+term-chat-rs.json
+
+# Runtime target dirs (including symlinked module targets)
+modules/*/target

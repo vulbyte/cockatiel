@@ -133,7 +133,12 @@ async fn run_once() -> Result<(), String> {
     let instance_uuid7 = client.instance_uuid7.clone();
     let (mut write, mut read) = client.stream.split();
 
-    let cfg = LeaderboardConfig::load_or_default_from(CONFIG_PATH);
+    // Dev mode: the connection SDK resolved/reset `dev-config.json` already; read
+    // the module settings from the same resolved file.
+    let cfg_path = cockatiel_client::devcfg::resolve(CONFIG_PATH)
+        .to_string_lossy()
+        .to_string();
+    let cfg = LeaderboardConfig::load_or_default_from(&cfg_path);
     let state = Mutex::new(Leaderboard::default());
     let filter = if cfg.platform.is_empty() {
         "{}".to_string()
@@ -316,9 +321,11 @@ mod tests {
                 is_admin: false,
                 is_owner: false,
                 bans: Vec::new(),
-                commendations: Vec::new(),
+                merits: Vec::new(),
                 styling: Some(UserStylingTemplate { css_properties: css }),
                 platform_ids: HashMap::new(),
+                avatar_url: String::new(),
+                user_config: HashMap::new(),
             }),
             channel_id: "ch".to_string(),
         }

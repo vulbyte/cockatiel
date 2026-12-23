@@ -108,16 +108,23 @@ Modules sit in the pipeline stages (pre → in → post). The usual starter set:
 | `banned-words` | in-process | censor / flag messages |
 | `language-constrainer` | in-process | hold out-of-language messages for audit |
 | `score-messages` | pre-process | score every message (feeds user ranks) |
-| `events` | pre-process | predictions & polls |
-| `commend` / `reprimand` | pre-process | chat ratings |
+| `events` | pre-process | simple polls & timers |
+| `predictions` | pre-process | `!prediction` wager polls & double-down |
+| `fish` | pre-process | `!fish` fishing game — cast, collect fish, buy gear |
+| `merit` / `demerit` | pre-process | chat ratings (`!merit` / `!demerit`) |
+| `user-management` | pre-process | inspect users / set colors (`!user info`, `!user set color`) |
 | `clip` | pre-process | `!clip` timestamps the stream |
 | `tts-rs` | post-process | speak chat aloud (Piper voices, auto-download) |
 | `term-chat` | — | a terminal chat reader with images, ranks & mod tools |
 
+Commands above use the default `!` prefix; the engine's global `command_token`
+in its `config.json` can be changed (e.g. `?`) and is used by every module.
+
 Start them the same way: select in the modules window, press `e` to configure,
-then `s` to start. Modules that aren't built yet **build on demand** (the TUI
-runs `cargo build --release` in the module directory first) — the cargo cache is
-shared, so it's quick.
+then `s` to start. Modules that aren't built yet (or whose sources changed)
+**build on demand** in the background — the engine runs the manifest's
+`build_command`/`build_flags` (default `cargo build --release`) in the module
+directory first — the cargo cache is shared, so it's quick.
 
 ### 7. Watch the chat
 

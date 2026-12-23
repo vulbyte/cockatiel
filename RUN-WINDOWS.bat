@@ -3,8 +3,21 @@ REM RUN-WINDOWS.bat - double-click to build + launch Cockatiel on Windows.
 REM Builds the engine, the user database and the TUI from THIS folder, then
 REM launches the TUI. Rust is required to build; if it is missing you are
 REM offered the option to install it, and declining simply exits.
+REM
+REM Extra args are forwarded to the TUI. Run with --dev (or -d) for dev mode,
+REM which resets every config to its default each run:
+REM   RUN-WINDOWS.bat --dev
+REM   RUN-WINDOWS.bat --dev --noclear   (keep dev configs, don't reset each run)
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
+
+REM Build mode: release (silent warnings, -O3) unless --dev/-d is passed.
+set "IS_DEV=0"
+for %%A in (%*) do (
+  if /I "%%~A"=="--dev" set "IS_DEV=1"
+  if /I "%%~A"=="-d" set "IS_DEV=1"
+)
+if "%IS_DEV%"=="0" set "RUSTFLAGS=%RUSTFLAGS% -Awarnings -C opt-level=3"
 
 echo Cockatiel one-click launcher
 echo Repository: %CD%
