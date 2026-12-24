@@ -349,6 +349,13 @@ user database, discovers and registers modules, starts/stops/rebuilds them
 `.env`/`config.json` in place, answers approval/credential prompts, and streams
 live logs. The v1 TUI is retired and archived under `legacy/cockatiel_tui-rs/`.
 
+**Remote node.** `cockatiel_engine-rs/node` (`cockatiel-node`) is a headless
+placement daemon: it connects to an engine over pinned TLS with a shared token,
+reports its module inventory, and starts/stops module processes on the engine's
+command. Launch it with `./RUN-UNIX.sh --remote`; see
+[`cockatiel_engine-rs/node/README.md`](cockatiel_engine-rs/node/README.md) for
+config, data files, protocol, and current limitations.
+
 **Security model.**
 
 - **PIN + JWT name-trust.** A first connection proves the PIN; thereafter every message carries a JWT whose `name` claim must match the container's `module_name` — a valid token can't be replayed under a trusted name (like the TUI) to reach gated capabilities. The PIN remains the master key for first connections. Blank/`unnamed_module` identities are rejected outright, and the supervisor forces each module's identity via `--name`.

@@ -16,8 +16,23 @@
 # so config changes never persist between runs:
 #   ./RUN-UNIX.sh --dev        # or: bash RUN-MAC.command --dev
 #   ./RUN-UNIX.sh --dev --noclear   # keep dev configs (don't reset each run)
+#
+# `--remote` builds and runs the headless `cockatiel-node` daemon instead of
+# the engine/TUI stack; remaining args are forwarded to the node:
+#   ./RUN-UNIX.sh --remote --config path/to/node.json
 
 set -euo pipefail
+
+# ── Args: pull out --remote (forward everything else unchanged) ───────────
+REMOTE=0
+NODE_ARGS=()
+for _arg in "$@"; do
+  if [ "$_arg" = "--remote" ]; then
+    REMOTE=1
+  else
+    NODE_ARGS+=("$_arg")
+  fi
+done
 
 # ── Locate this repo from the script's own path ───────────────────────────
 SOURCE="${BASH_SOURCE[0]}"
@@ -67,14 +82,16 @@ cd "$REPO_DIR"
 # supervised engine/user-db/modules) kept running, leaving duplicate module
 # processes that evict each other. Kill the old stack first so only one runs.
 # Best-effort: a pattern that matches nothing must never abort the launch.
-for _pat in \
-  "cockatiel_module-tui_v2-rs/target/release/cockatiel-tui-v2" \
-  "cockatiel_engine-rs/target/release/cockatiel-engine-rs" \
-  "cockatiel_user_database-rs/target/release/cockatiel-user-database" \
-  "modules/cockatiel_module-.*/target/release"; do
-  pkill -f -- "$_pat" 2>/dev/null || true
-done
-sleep 1
+if [ "$REMOTE" -eq 0 ]; then
+  for _pat in \
+    "cockatiel_module-tui_v2-rs/target/release/cockatiel-tui-v2" \
+    "cockatiel_engine-rs/target/release/cockatiel-engine-rs" \
+    "cockatiel_user_database-rs/target/release/cockatiel-user-database" \
+    "modules/cockatiel_module-.*/target/release"; do
+    pkill -f -- "$_pat" 2>/dev/null || true
+  done
+  sleep 1
+fi
 
 # ── Submodules (a plain clone without --recurse-submodules leaves these empty)
 if [ ! -f "cockatiel_engine-rs/Cargo.toml" ] \
@@ -151,6 +168,20 @@ needs_build() {
   done
   return 1
 }
+
+# ── Remote node mode: build + run cockatiel-node only ─────────────────────
+if [ "$REMOTE" -eq 1 ]; then
+  NODE_BIN="cockatiel_engine-rs/target/release/cockatiel-node"
+  printf '\nBuilding cockatiel-node (release).\n'
+  if needs_build "$NODE_BIN" "cockatiel_engine-rs/node"; then
+    cargo build --release -p cockatiel-node --manifest-path "cockatiel_engine-rs/Cargo.toml"
+  else
+    printf 'node up to date (skipping build).\n'
+  fi
+  [ -x "$NODE_BIN" ] || die "The node binary was not produced at $NODE_BIN."
+  printf '\nLaunching cockatiel-node...\n\n'
+  exec "$NODE_BIN" ${NODE_ARGS[@]+"${NODE_ARGS[@]}"}
+fi
 
 # ── Build mode: release (silent, -O3) vs --dev (warnings shown) ───────────
 # A normal launch silences compiler warnings and pins -O3 for fast release
