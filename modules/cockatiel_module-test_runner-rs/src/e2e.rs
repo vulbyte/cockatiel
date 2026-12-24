@@ -180,6 +180,7 @@ async fn auth_control(cli: &Cli) -> Result<(WsStream, String, String), String> {
                 process_position: ProcessPosition::Connection as i32,
                 priority: 1,
                 module_instance_uuid7: uuid.clone(),
+                ..Default::default()
             }),
         );
         send_container(&mut ws, &req).await?;
@@ -665,6 +666,7 @@ async fn reconnect(cli: &Cli, auth: &str, uuid: &str) -> Result<(), String> {
             process_position: ProcessPosition::Connection as i32,
             priority: 1,
             module_instance_uuid7: uuid.to_string(),
+            ..Default::default()
         }),
     );
     send_container(&mut ws, &req).await?;

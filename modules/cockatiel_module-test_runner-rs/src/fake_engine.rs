@@ -92,6 +92,7 @@ impl FakeEngine {
                         cockatiel_client::proto::ConnectionRequestReturn {
                             new_port: 0,
                             module_instance_uuid7: req.module_instance_uuid7,
+                            ..Default::default()
                         },
                     )),
                 };

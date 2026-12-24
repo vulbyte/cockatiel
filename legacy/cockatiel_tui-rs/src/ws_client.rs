@@ -207,6 +207,7 @@ impl WsClient {
                 process_position: 4,
                 priority: 1,
                 module_instance_uuid7: if self.instance_uuid7.is_empty() { String::new() } else { self.instance_uuid7.clone() },
+                ..Default::default()
             })),
         };
 
@@ -314,6 +315,7 @@ impl WsClient {
                     process_position: 4,
                     priority: 1,
                     module_instance_uuid7: self.instance_uuid7.clone(),
+                    ..Default::default()
                 })),
             };
             let mut auth_buf = Vec::new();

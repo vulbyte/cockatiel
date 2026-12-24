@@ -106,6 +106,7 @@ async fn handle_child(
                     payload: Some(ModulePayload::ConnectionRequestReturn(ConnectionRequestReturn {
                         new_port: 0,
                         module_instance_uuid7: my_uuid.clone(),
+                        ..Default::default()
                     })),
                 };
                 let _ = ws_stream

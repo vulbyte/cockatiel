@@ -124,6 +124,7 @@ async fn connect_session(cli: &Cli, name: &str, position: ProcessPosition) -> Re
                     process_position: position as i32,
                     priority: if position == ProcessPosition::Connection { 1 } else { 100 },
                     module_instance_uuid7: uuid.clone(),
+                    ..Default::default()
                 }),
             );
             if send_split(&mut write, &req).await.is_err() {
@@ -247,6 +248,7 @@ async fn c1_wrong_pin(cli: &Cli, m: &mut Metrics) {
         EnginePayload::ConnectionRequest(ConnectionRequest {
             pin: 999999, process_position: ProcessPosition::Connection as i32,
             priority: 1, module_instance_uuid7: uuid.clone(),
+            ..Default::default()
         }),
     );
     let _ = send_container(&mut ws, &req).await;
@@ -273,6 +275,7 @@ async fn c1_blank_identity(cli: &Cli, m: &mut Metrics) {
         EnginePayload::ConnectionRequest(ConnectionRequest {
             pin: cli.pin, process_position: ProcessPosition::Connection as i32,
             priority: 1, module_instance_uuid7: uuid.clone(),
+            ..Default::default()
         }),
     );
     let _ = send_container(&mut ws, &req).await;

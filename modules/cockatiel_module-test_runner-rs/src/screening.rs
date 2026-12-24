@@ -50,6 +50,7 @@ pub(crate) async fn auth_as_test_runner(
                 process_position: ProcessPosition::Connection as i32,
                 priority: 1,
                 module_instance_uuid7: uuid.clone(),
+                ..Default::default()
             }),
         );
         send_container(&mut ws, &req).await?;
@@ -401,6 +402,7 @@ async fn connect_churn(cli: &Cli, m: &mut Metrics) {
             EnginePayload::ConnectionRequest(ConnectionRequest {
                 pin: cli.pin, process_position: ProcessPosition::Connection as i32,
                 priority: 1, module_instance_uuid7: uuid.clone(),
+                ..Default::default()
             }),
         );
         let _ = send_container(&mut ws, &req).await;

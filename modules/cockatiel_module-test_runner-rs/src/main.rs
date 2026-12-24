@@ -331,6 +331,7 @@ async fn run_chain_suite(cli: &Cli) -> Vec<Metrics> {
                 process_position: ProcessPosition::Connection as i32,
                 priority: 1,
                 module_instance_uuid7: uuid.clone(),
+                ..Default::default()
             }),
         );
         if send_container(&mut ws, &req).await.is_err() {
@@ -669,6 +670,7 @@ async fn archive_to_timeline(batch_uuid: &str, results: &[Metrics], ip: &str, po
             process_position: ProcessPosition::Connection as i32,
             priority: 1,
             module_instance_uuid7: uuid.clone(),
+            ..Default::default()
         }),
     );
     let _ = send_container(&mut ws, &req).await;
