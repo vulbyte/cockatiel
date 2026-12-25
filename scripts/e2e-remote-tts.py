@@ -631,7 +631,7 @@ def main():
             "node_advertise_ip": advertise_ip,
             "module_approval_policy": "auto-allow",
             "start_paused": False,
-            "stream_live_check_secs": 1,
+            "stream_live_check_secs": 3600 if primary else 1,
             "module_rescan_secs": 1,
             "recovery_grace_secs": 1,
             "timeline_backup_interval_secs": 3600,
@@ -900,6 +900,13 @@ def main():
             wait_until(
                 lambda: read_text(engine_log).count(f"registered node '{node_id}'") >= 2,
                 10, 0.1, "second node registration (auto-trust)",
+            )
+            # The reconnect fences the old node session and restarts placed
+            # modules; wait for the fresh TTS instance to register its command
+            # before injecting chat.
+            wait_until(
+                lambda: read_text(engine_log).count("tts-rs registered") >= 2,
+                min(args.timeout, 60), 0.2, "restarted remote TTS command registration",
             )
 
         # 6) Start test-input locally with a minted JWT (secret path accepted by
