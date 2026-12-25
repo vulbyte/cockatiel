@@ -232,6 +232,7 @@ def main():
         p.error("remote mode requires --advertise-ip (or COCKATIEL_E2E_ADVERTISE_IP): the IP the remote node/module can reach this engine on")
     advertise_ip = args.advertise_ip or "127.0.0.1"
     bind_ip = args.bind_ip or ("0.0.0.0" if remote else "127.0.0.1")
+    connect_host = "127.0.0.1" if bind_ip in ("0.0.0.0", "::", "") else bind_ip
     tts_model = args.tts_model
 
     # Resolve remote node paths/defaults once (and verify ssh works).
@@ -473,7 +474,7 @@ def main():
 
         # Test-input config: rank 0.8, seeded user uuid, one injection.
         (temp / "testinput/config.json").write_text(json.dumps({
-            "ip": "127.0.0.1",
+            "ip": connect_host,
             "port": engine_port,
             "module_name": "test-input",
             "position": 4,
@@ -508,7 +509,7 @@ def main():
             stdout=open_log(engine_log), stderr=subprocess.STDOUT,
         )
         cert = temp / "engine/tls/cockatiel-cert.pem"
-        wait_until(lambda: cert.is_file() and tcp_open("127.0.0.1", engine_port), 30, 0.1, "engine TLS cert + module listener")
+        wait_until(lambda: cert.is_file() and tcp_open(connect_host, engine_port), 30, 0.1, "engine TLS cert + module listener")
         wait_until(lambda: "Node link listening" in read_text(engine_log) or not remote, 15, 0.1, "engine node link listener")
 
         # 5) Start node: local Popen or remote over ssh.
