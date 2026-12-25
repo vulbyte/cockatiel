@@ -12,12 +12,27 @@ Nothing in the live dev stack (ports 9734/9735, repo config/data/logs) is
 touched: all ports are ephemeral, all state lives under the temp dir, and
 listeners on 9734/9735 are checked to be unchanged at the end.
 
-Local run (default):
+Local run (default, reverse/outbound node mode):
 
     scripts/e2e-remote-tts.py [--keep-temp] [--timeout 120]
 
-Remote-node run (engine + temp user-db + test-input run here; node + TTS run
-on the stream rig over SSH):
+Primary flow (node LISTENS; engine dials it via the `node_connect` control query
+from a local Python control-surface client; no node token/engine cert config on
+the node; auto-places tts-rs and starts it immediately):
+
+    scripts/e2e-remote-tts.py --primary-listen [--keep-temp] [--timeout 120]
+
+Primary flow with a remote listening node (node binds 0.0.0.0:<ephemeral>; the
+engine dials --node-host, default derived from --node-ssh if it contains a
+host, so pass --node-host explicitly for SSH config aliases):
+
+    scripts/e2e-remote-tts.py --primary-listen --node-ssh streamer@rig \
+        --node-host 100.64.0.10 --advertise-ip 100.64.0.10 \
+        [--node-repo '~/cockatiel'] [--node-module-paths '~/cockatiel/modules'] \
+        [--tts-model '/abs/path/on/rig/...'] [--ssh-port 22] [--ssh-identity ...]
+
+Reverse-mode remote-node run (engine + temp user-db + test-input run here; node
++ TTS run on the stream rig over SSH):
 
     scripts/e2e-remote-tts.py \
         --node-ssh streamer@rig \
@@ -43,7 +58,8 @@ Environment overrides (also accepted as flags):
   COCKATIEL_E2E_USERDB_BIN, COCKATIEL_E2E_TEST_INPUT_BIN,
   COCKATIEL_E2E_NODE_SSH, COCKATIEL_E2E_NODE_REPO, COCKATIEL_E2E_NODE_BIN_REMOTE,
   COCKATIEL_E2E_NODE_MODULE_PATHS, COCKATIEL_E2E_ADVERTISE_IP,
-  COCKATIEL_E2E_BIND_IP, COCKATIEL_E2E_TIMEOUT, COCKATIEL_E2E_KEEP_TEMP.
+  COCKATIEL_E2E_BIND_IP, COCKATIEL_E2E_TIMEOUT, COCKATIEL_E2E_KEEP_TEMP,
+  COCKATIEL_E2E_PRIMARY_LISTEN, COCKATIEL_E2E_NODE_HOST.
 """
 
 import argparse
@@ -56,6 +72,7 @@ import os
 import shlex
 import shutil
 import signal
+import ssl
 import socket
 import sqlite3
 import subprocess
@@ -201,6 +218,169 @@ def snapshot_rows(db_path, snap_dir):
         conn.close()
 
 
+
+def uuid7ish():
+    ms = int(time.time() * 1000) & ((1 << 48) - 1)
+    raw = bytearray(ms.to_bytes(6, "big") + os.urandom(10))
+    raw[6] = (raw[6] & 0x0F) | 0x70
+    raw[8] = (raw[8] & 0x3F) | 0x80
+    return str(uuid.UUID(bytes=bytes(raw)))
+
+
+def load_proto_pb2(repo, temp):
+    protoc = shutil.which("protoc") or "/opt/homebrew/bin/protoc"
+    if not Path(protoc).is_file():
+        raise RuntimeError("protoc not found; needed to generate cockatiel_protobuf_pb2.py")
+    proto = repo / "cockatiel_lib/cockatiel_protobuf.proto"
+    subprocess.run(
+        [protoc, "-I", str(repo / "cockatiel_lib"), f"--python_out={temp}", str(proto)],
+        check=True,
+    )
+    sys.path.insert(0, str(temp))
+    try:
+        import google.protobuf.runtime_version as rv
+
+        rv.ValidateProtobufRuntimeVersion = lambda *a, **k: None
+    except Exception:
+        pass
+    import cockatiel_protobuf_pb2
+
+    return cockatiel_protobuf_pb2
+
+
+class EngineControlClient:
+    """Minimal cockatiel-tui control-surface client for the primary e2e flow."""
+
+    def __init__(self, pb, host, port, cert_path, pin, timeout=15.0):
+        from websockets.sync.client import connect
+
+        self.pb = pb
+        self.pin = int(pin)
+        self.module_name = "cockatiel-tui"
+        self.auth_token = ""
+        self.assigned = ""
+        self.logs = []
+        self.prompts = []
+        ctx = ssl.create_default_context(cafile=str(cert_path))
+        ctx.check_hostname = True
+        ctx.verify_mode = ssl.CERT_REQUIRED
+        self.ws = connect(
+            f"wss://{host}:{port}",
+            ssl=ctx,
+            server_hostname="localhost",
+            open_timeout=timeout,
+            max_size=None,
+            proxy=None,
+        )
+
+    def close(self):
+        try:
+            self.ws.close()
+        except Exception:
+            pass
+
+    def _send(self, container):
+        self.ws.send(container.SerializeToString())
+
+    def _recv(self, timeout):
+        try:
+            raw = self.ws.recv(timeout=timeout)
+        except TimeoutError:
+            raise
+        if isinstance(raw, str):
+            return None
+        c = self.pb.ContainerForModule()
+        c.ParseFromString(raw)
+        return c
+
+    def _handle_aux(self, c):
+        which = c.WhichOneof("payload")
+        if which == "log":
+            self.logs.append(c.log.log)
+            return True
+        if which == "prompt":
+            p = c.prompt
+            self.prompts.append({
+                "prompt": p.prompt,
+                "details": p.details,
+                "origin": p.origin,
+                "origin_uuid7": p.origin_uuid7,
+            })
+            return True
+        if which == "auth_verify":
+            if self.assigned:
+                self._send(self.pb.ContainerForEngine(
+                    version=3,
+                    auth_token=self.auth_token,
+                    module_name=self.module_name,
+                    module_instance_uuid7=self.assigned,
+                    auth_verify=self.pb.AuthVerify(cur_auth=self.auth_token),
+                ))
+            return True
+        return False
+
+    def handshake(self, timeout=15.0):
+        pb = self.pb
+        inst = uuid7ish()
+        req = pb.ContainerForEngine(
+            version=3,
+            auth_token="",
+            module_name=self.module_name,
+            module_instance_uuid7=inst,
+            connection_request=pb.ConnectionRequest(
+                pin=self.pin,
+                process_position=4,
+                priority=100,
+                module_instance_uuid7=inst,
+            ),
+        )
+        self._send(req)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            c = self._recv(max(0.05, deadline - time.time()))
+            if c is None:
+                continue
+            if c.WhichOneof("payload") == "connection_request_return":
+                ret = c.connection_request_return
+                if not ret.module_instance_uuid7:
+                    raise RuntimeError("engine rejected cockatiel-tui handshake (empty UUID)")
+                self.auth_token = c.auth_token
+                self.assigned = ret.module_instance_uuid7
+                return
+            if c.WhichOneof("payload") == "log":
+                self.logs.append(c.log.log)
+        raise TimeoutError(f"no ConnectionRequestReturn from engine; prompts={self.prompts}")
+
+    def query(self, query_id, sql, timeout=30.0):
+        pb = self.pb
+        self._send(pb.ContainerForEngine(
+            version=3,
+            auth_token=self.auth_token,
+            module_name=self.module_name,
+            module_instance_uuid7=self.assigned,
+            database_query=pb.DatabaseQuery(query_id=query_id, sql=sql, params=[]),
+        ))
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            c = self._recv(max(0.05, deadline - time.time()))
+            if c is None:
+                continue
+            if self._handle_aux(c):
+                continue
+            if c.WhichOneof("payload") == "database_query_result":
+                res = c.database_query_result
+                if res.query_id != query_id:
+                    continue
+                text = res.result_blob.decode("utf-8", "replace")
+                try:
+                    parsed = json.loads(text) if text else None
+                except json.JSONDecodeError:
+                    parsed = text
+                return res.success, parsed, res.error
+        raise TimeoutError(
+            f"no DatabaseQueryResult for {query_id}; prompts={self.prompts}; logs={self.logs[-5:]}"
+        )
+
 def main():
     repo_default = Path(__file__).resolve().parent.parent
     repo = Path(env("COCKATIEL_E2E_REPO_ROOT", str(repo_default))).resolve()
@@ -215,6 +395,8 @@ def main():
     p.add_argument("--tts-model", default=env("COCKATIEL_E2E_TTS_MODEL"))
     p.add_argument("--userdb-bin", default=env("COCKATIEL_E2E_USERDB_BIN", str(repo / "cockatiel_engine-rs/modules/cockatiel_user_database-rs/target/release/cockatiel-user-database")))
     p.add_argument("--test-input-bin", default=env("COCKATIEL_E2E_TEST_INPUT_BIN", str(repo / "modules/cockatiel_module-test_input-rs/target/release/cockatiel-test-input")))
+    p.add_argument("--primary-listen", action="store_true", default=env("COCKATIEL_E2E_PRIMARY_LISTEN") in ("1", "true", "yes"), help="primary flow: node listens, engine dials it via node_connect")
+    p.add_argument("--node-host", default=env("COCKATIEL_E2E_NODE_HOST"), help="host the engine dials in primary remote mode (default: derived from --node-ssh)")
     p.add_argument("--node-ssh", default=env("COCKATIEL_E2E_NODE_SSH"))
     p.add_argument("--node-repo", default=env("COCKATIEL_E2E_NODE_REPO"))
     p.add_argument("--node-bin-remote", default=env("COCKATIEL_E2E_NODE_BIN_REMOTE"))
@@ -228,11 +410,18 @@ def main():
     args = p.parse_args()
 
     remote = bool(args.node_ssh)
+    primary = bool(args.primary_listen)
     if remote and not args.advertise_ip:
         p.error("remote mode requires --advertise-ip (or COCKATIEL_E2E_ADVERTISE_IP): the IP the remote node/module can reach this engine on")
     advertise_ip = args.advertise_ip or "127.0.0.1"
     bind_ip = args.bind_ip or ("0.0.0.0" if remote else "127.0.0.1")
     connect_host = "127.0.0.1" if bind_ip in ("0.0.0.0", "::", "") else bind_ip
+    node_host = args.node_host
+    if primary and not node_host:
+        if remote:
+            node_host = args.node_ssh.split("@")[-1].strip()
+        else:
+            node_host = "127.0.0.1"
     tts_model = args.tts_model
 
     # Resolve remote node paths/defaults once (and verify ssh works).
@@ -252,6 +441,7 @@ def main():
     remote_tmp = None
     remote_node_pidfile = None
     remote_repo = None
+    remote_data = None
     if remote:
         try:
             home = ssh_run(args.node_ssh, "printf %s \"$HOME\"").strip()
@@ -297,6 +487,7 @@ def main():
     engine_port = free_port(DEFAULT_LIVE_PORTS)
     node_port = free_port(DEFAULT_LIVE_PORTS + (engine_port,))
     udb_port = free_port(DEFAULT_LIVE_PORTS + (engine_port, node_port))
+    node_listen_port = free_port(DEFAULT_LIVE_PORTS + (engine_port, node_port, udb_port))
     jwt_secret = "e2e-jwt-" + uuid.uuid4().hex
     node_token = "e2e-node-token-" + uuid.uuid4().hex
     udb_token = "e2e-userdb-token-" + uuid.uuid4().hex
@@ -305,6 +496,10 @@ def main():
     udb_log = temp / "logs/userdb.log"
     ti_log = temp / "logs/testinput.log"
     failure = None
+    control_client = None
+    node_connect_info = None
+    node_connect_second_info = None
+    node_fingerprint = None
 
     def open_log(path):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -368,7 +563,8 @@ def main():
         base_env["COCKATIEL_PIN"] = "424242"
         base_env["COCKATIEL_JWT_SECRET"] = jwt_secret
         base_env["COCKATIEL_BIND_IP"] = bind_ip
-        base_env["COCKATIEL_NODE_TOKEN"] = node_token
+        if not primary:
+            base_env["COCKATIEL_NODE_TOKEN"] = node_token
         base_env["COCKATIEL_DATA_DIR"] = str(temp / "engine-data")
         base_env["COCKATIEL_MODULE_PATHS"] = str(temp / "modules")
         base_env["COCKATIEL_ENGINE_NO_SUPERVISOR"] = "1"
@@ -431,7 +627,7 @@ def main():
             "currency_rates_path": str(repo / "currency_rates.json"),
             "currency_rates_url": "http://127.0.0.1:1/",
             "currency_rates_refresh_secs": 3600,
-            "module_placements": {"tts-rs": node_id},
+            "module_placements": {} if primary else {"tts-rs": node_id},
             "node_advertise_ip": advertise_ip,
             "module_approval_policy": "auto-allow",
             "start_paused": False,
@@ -451,11 +647,25 @@ def main():
                 "adapters_profile_migrated": True,
                 "initialized": True,
                 "custom": {},
-                "currently_live": {"abbr": "live", "color": "#dc2626", "modules": ["tts-rs"]},
-                "not_live": {"abbr": "off", "color": "#1e3a8a", "modules": ["tts-rs"]},
+                "currently_live": {"abbr": "live", "color": "#dc2626", "modules": [] if primary else ["tts-rs"]},
+                "not_live": {"abbr": "off", "color": "#1e3a8a", "modules": [] if primary else ["tts-rs"]},
             },
         })
         (temp / "config.json").write_text(json.dumps(cfg, indent=2))
+
+        if not primary:
+            # Reverse mode: the node dials the engine and is identified by the
+            # shared COCKATIEL_NODE_TOKEN + pre-known node_id. The new node
+            # registry requires inbound nodes to be approved (unknown nodes
+            # become pending), so pre-approve this throwaway temp node.
+            (temp / "nodes.json").write_text(json.dumps({
+                "nodes": [{
+                    "node_id": node_id,
+                    "name": "e2e-node",
+                    "approved": True,
+                    "source": "outbound",
+                }],
+            }, indent=2))
 
         # TTS module_specific config read by the engine when it builds the
         # remote Start config_json. model is an absolute path on the node host.
@@ -510,58 +720,147 @@ def main():
         )
         cert = temp / "engine/tls/cockatiel-cert.pem"
         wait_until(lambda: cert.is_file() and tcp_open(connect_host, engine_port), 30, 0.1, "engine TLS cert + module listener")
-        wait_until(lambda: "Node link listening" in read_text(engine_log) or not remote, 15, 0.1, "engine node link listener")
-
-        # 5) Start node: local Popen or remote over ssh.
-        node_env_common = {
-            "COCKATIEL_ENGINE_IP": advertise_ip,
-            "COCKATIEL_ENGINE_PORT": str(node_port),
-            "COCKATIEL_NODE_TOKEN": node_token,
-            "COCKATIEL_NODE_ID": node_id,
-            "COCKATIEL_NODE_DATA_DIR": str(temp / "node-data"),
-        }
-        if remote:
-            remote_tmp = ssh_run(args.node_ssh, "mktemp -d /tmp/cockatiel-e2e-node.XXXXXX").strip()
-            remote_cert = f"{remote_tmp}/cockatiel-cert.pem"
-            # Copy the engine cert to the node host (no scp dependency).
-            cp = subprocess.run(ssh_base + [args.node_ssh, f"cat > {shlex.quote(remote_cert)}"], input=cert.read_bytes())
-            if cp.returncode != 0:
-                raise RuntimeError("failed to copy engine cert to remote node")
-            remote_node_pidfile = f"{remote_tmp}/node.pid"
-            remote_data = f"{remote_tmp}/node-data"
-            node_env = dict(node_env_common)
-            node_env.update({
-                "COCKATIEL_TLS_CERT": remote_cert,
-                "COCKATIEL_NODE_DATA_DIR": remote_data,
-                "COCKATIEL_MODULE_PATHS": node_module_paths,
-            })
-            if args.node_ld_library_path:
-                node_env["LD_LIBRARY_PATH"] = args.node_ld_library_path
-            env_args = " ".join(f"{k}={shlex.quote(v)}" for k, v in node_env.items())
-            remote_cmd = (
-                f"mkdir -p {shlex.quote(remote_data)} && "
-                f"echo $$ > {shlex.quote(remote_node_pidfile)} && "
-                f"exec env {env_args} {shlex.quote(node_bin_remote)}"
-            )
-            procs["node"] = subprocess.Popen(ssh_base + [args.node_ssh, remote_cmd], stdout=open_log(node_log), stderr=subprocess.STDOUT)
+        if primary:
+            wait_until(lambda: "Node link listening" in read_text(engine_log), 15, 0.1, "engine node link listener")
         else:
-            node_env = dict(base_env)
-            node_env.update(node_env_common)
-            node_env.update({
-                "COCKATIEL_TLS_CERT": str(cert),
-                "COCKATIEL_MODULE_PATHS": str(temp / "modules"),
-            })
-            procs["node"] = subprocess.Popen(
-                [args.node_bin], cwd=temp / "node-data", env=node_env,
-                stdout=open_log(node_log), stderr=subprocess.STDOUT,
+            wait_until(lambda: "Node link listening" in read_text(engine_log) or not remote, 15, 0.1, "engine node link listener")
+
+        # 5) Start node. Primary mode: node only LISTENS (no engine IP/token/cert).
+        #    Reverse mode: node dials the engine.
+        if primary:
+            if remote:
+                remote_tmp = ssh_run(args.node_ssh, "mktemp -d /tmp/cockatiel-e2e-node.XXXXXX").strip()
+                remote_node_pidfile = f"{remote_tmp}/node.pid"
+                remote_data = f"{remote_tmp}/node-data"
+                node_env = {
+                    "COCKATIEL_NODE_LISTEN": f"0.0.0.0:{node_listen_port}",
+                    "COCKATIEL_NODE_DATA_DIR": remote_data,
+                    "COCKATIEL_MODULE_PATHS": node_module_paths,
+                }
+                if args.node_ld_library_path:
+                    node_env["LD_LIBRARY_PATH"] = args.node_ld_library_path
+                env_args = " ".join(f"{k}={shlex.quote(v)}" for k, v in node_env.items())
+                remote_cmd = (
+                    f"mkdir -p {shlex.quote(remote_data)} && "
+                    f"echo $$ > {shlex.quote(remote_node_pidfile)} && "
+                    f"exec env {env_args} {shlex.quote(node_bin_remote)}"
+                )
+                procs["node"] = subprocess.Popen(ssh_base + [args.node_ssh, remote_cmd], stdout=open_log(node_log), stderr=subprocess.STDOUT)
+            else:
+                node_env = dict(base_env)
+                for k in ("COCKATIEL_NODE_TOKEN", "COCKATIEL_TLS_CERT", "COCKATIEL_ENGINE_IP", "COCKATIEL_ENGINE_PORT"):
+                    node_env.pop(k, None)
+                node_env.update({
+                    "COCKATIEL_NODE_LISTEN": f"127.0.0.1:{node_listen_port}",
+                    "COCKATIEL_NODE_DATA_DIR": str(temp / "node-data"),
+                    "COCKATIEL_MODULE_PATHS": str(temp / "modules"),
+                })
+                procs["node"] = subprocess.Popen(
+                    [args.node_bin], cwd=temp / "node-data", env=node_env,
+                    stdout=open_log(node_log), stderr=subprocess.STDOUT,
+                )
+            wait_until(
+                lambda: "inbound node listener started" in read_text(node_log),
+                min(args.timeout, 30), 0.1, "node inbound listener",
             )
 
-        # Node registers -> engine profile reconcile sends START op to node ->
-        # node launches TTS -> TTS authenticates back to engine and registers !tts.
+            # Engine control query (acts as the TUI): UI-initiated dial + auto-trust,
+            # place tts-rs and start it immediately.
+            pb = load_proto_pb2(repo, temp)
+            control_client = EngineControlClient(
+                pb, connect_host, engine_port, cert, 424242, timeout=min(args.timeout, 30),
+            )
+            control_client.handshake(min(args.timeout, 30))
+            connect_payload = {
+                "host": node_host,
+                "port": node_listen_port,
+                "name": "e2e-primary",
+                "modules": ["tts-rs"],
+                "start": True,
+            }
+            ok, result, err = control_client.query("node_connect", json.dumps(connect_payload), timeout=min(args.timeout, 60))
+            if not ok:
+                raise AssertionError(f"node_connect failed: {err}")
+            if not isinstance(result, dict) or not result.get("accepted") or not result.get("online"):
+                raise AssertionError(f"node_connect did not return accepted/online: {result!r}")
+            node_connect_info = result
+            node_id = str(result.get("node_id") or node_id)
+            node_fingerprint = result.get("fingerprint") or ""
+            placements = result.get("placements") or []
+            started_modules = result.get("started") or []
+            if "tts-rs" not in placements:
+                raise AssertionError(f"node_connect did not place tts-rs: {result!r}")
+            if "tts-rs" not in started_modules:
+                raise AssertionError(f"node_connect did not start tts-rs immediately: {result!r}")
+            if result.get("warning"):
+                raise AssertionError(f"node_connect returned warning: {result.get('warning')!r}")
+            ok, nl, err = control_client.query("node_list", "{}", timeout=min(args.timeout, 30))
+            if not ok:
+                raise AssertionError(f"node_list failed: {err}")
+            nodes = (nl or {}).get("nodes", []) if isinstance(nl, dict) else []
+            match = next((n for n in nodes if n.get("node_id") == node_id), None)
+            if not match or not match.get("online") or not match.get("approved"):
+                raise AssertionError(f"node_list does not show node '{node_id}' online/approved: {nl!r}")
+            if "tts-rs" not in (match.get("placements") or []):
+                raise AssertionError(f"node_list missing tts-rs placement: {match!r}")
+        else:
+            node_env_common = {
+                "COCKATIEL_ENGINE_IP": advertise_ip,
+                "COCKATIEL_ENGINE_PORT": str(node_port),
+                "COCKATIEL_NODE_TOKEN": node_token,
+                "COCKATIEL_NODE_ID": node_id,
+                "COCKATIEL_NODE_DATA_DIR": str(temp / "node-data"),
+            }
+            if remote:
+                remote_tmp = ssh_run(args.node_ssh, "mktemp -d /tmp/cockatiel-e2e-node.XXXXXX").strip()
+                remote_cert = f"{remote_tmp}/cockatiel-cert.pem"
+                # Copy the engine cert to the node host (no scp dependency).
+                cp = subprocess.run(ssh_base + [args.node_ssh, f"cat > {shlex.quote(remote_cert)}"], input=cert.read_bytes())
+                if cp.returncode != 0:
+                    raise RuntimeError("failed to copy engine cert to remote node")
+                remote_node_pidfile = f"{remote_tmp}/node.pid"
+                remote_data = f"{remote_tmp}/node-data"
+                node_env = dict(node_env_common)
+                node_env.update({
+                    "COCKATIEL_TLS_CERT": remote_cert,
+                    "COCKATIEL_NODE_DATA_DIR": remote_data,
+                    "COCKATIEL_MODULE_PATHS": node_module_paths,
+                })
+                if args.node_ld_library_path:
+                    node_env["LD_LIBRARY_PATH"] = args.node_ld_library_path
+                env_args = " ".join(f"{k}={shlex.quote(v)}" for k, v in node_env.items())
+                remote_cmd = (
+                    f"mkdir -p {shlex.quote(remote_data)} && "
+                    f"echo $$ > {shlex.quote(remote_node_pidfile)} && "
+                    f"exec env {env_args} {shlex.quote(node_bin_remote)}"
+                )
+                procs["node"] = subprocess.Popen(ssh_base + [args.node_ssh, remote_cmd], stdout=open_log(node_log), stderr=subprocess.STDOUT)
+            else:
+                node_env = dict(base_env)
+                node_env.update(node_env_common)
+                node_env.update({
+                    "COCKATIEL_TLS_CERT": str(cert),
+                    "COCKATIEL_MODULE_PATHS": str(temp / "modules"),
+                })
+                procs["node"] = subprocess.Popen(
+                    [args.node_bin], cwd=temp / "node-data", env=node_env,
+                    stdout=open_log(node_log), stderr=subprocess.STDOUT,
+                )
+
+        # Node registers -> engine sends START op to node -> node launches TTS ->
+        # TTS authenticates back to engine and registers !tts.
         wait_until(
             lambda: f"registered node '{node_id}'" in read_text(engine_log),
             min(args.timeout, 60), 0.2, "node registration with engine",
         )
+        wait_until(
+            lambda: "registered with engine" in read_text(node_log),
+            min(args.timeout, 20), 0.1, "node log register/ack",
+        )
+        if primary and "accepted inbound TLS connection" not in read_text(node_log):
+            raise AssertionError("node log does not show the inbound engine TLS connection")
+        if primary and "source ui_dial" not in read_text(engine_log):
+            raise AssertionError("engine log does not show a UI-dial (ui_dial) trusted node registration")
         wait_until(
             lambda: (
                 "Reconnected: tts-rs [" in read_text(engine_log)
@@ -570,10 +869,38 @@ def main():
             args.timeout, 0.3, "remote TTS connect + !tts command registration",
         )
         engine_text = read_text(engine_log)
-        if f"sent START op" not in engine_text or f"for module 'tts-rs' to node '{node_id}'" not in engine_text:
-            raise AssertionError("engine log does not show START op for tts-rs being sent to the node")
+        start_logged = (
+            f"starting tts-rs on {node_id}" in engine_text
+            or f"restarting tts-rs on {node_id}" in engine_text
+            or (
+                "sent START op" in engine_text
+                and f"for module 'tts-rs' to node '{node_id}'" in engine_text
+            )
+        )
+        if not start_logged:
+            raise AssertionError("engine log does not show tts-rs being started on the node")
         if "node" not in read_text(node_log) and not remote:
             raise AssertionError("node log is empty; node did not start")
+
+        if primary and control_client is not None:
+            # A second UI node_connect to the same already-trusted node must
+            # reconnect/auto-trust without a prompt.
+            before_prompts = len(control_client.prompts)
+            payload2 = dict(connect_payload, start=False)
+            ok2, res2, err2 = control_client.query("node_connect", json.dumps(payload2), timeout=min(args.timeout, 60))
+            if not ok2:
+                raise AssertionError(f"second node_connect failed: {err2}")
+            if not isinstance(res2, dict) or not res2.get("accepted") or not res2.get("online"):
+                raise AssertionError(f"second node_connect did not return accepted/online: {res2!r}")
+            if node_fingerprint and res2.get("fingerprint") != node_fingerprint:
+                raise AssertionError(f"second node_connect fingerprint mismatch: {res2.get('fingerprint')!r} != {node_fingerprint!r}")
+            if len(control_client.prompts) != before_prompts:
+                raise AssertionError(f"second node_connect triggered a prompt: {control_client.prompts[before_prompts:]!r}")
+            node_connect_second_info = res2
+            wait_until(
+                lambda: read_text(engine_log).count(f"registered node '{node_id}'") >= 2,
+                10, 0.1, "second node registration (auto-trust)",
+            )
 
         # 6) Start test-input locally with a minted JWT (secret path accepted by
         #    the engine without PIN approval; local fixture only).
@@ -681,10 +1008,39 @@ def main():
                 raise ValueError
         except (UnicodeDecodeError, ValueError):
             uuid7 = "0x" + raw_uuid.hex()
+        listener_line = next(
+            (ln.strip() for ln in read_text(engine_log).splitlines() if "Node link listening" in ln),
+            "",
+        )
+        if primary:
+            mode_desc = "primary listen (engine dials node)" + (
+                f" remote ssh ({args.node_ssh})" if remote else " local node (temp)"
+            )
+        else:
+            mode_desc = f"reverse/outbound {'remote ssh (' + args.node_ssh + ')' if remote else 'local node (temp)'}"
         lines = [
             "E2E REMOTE TTS: PASS",
-            f"  mode: {'remote ssh (' + args.node_ssh + ')' if remote else 'local node (temp)'}",
+            f"  mode: {mode_desc}",
             f"  node_id: {node_id}",
+        ]
+        if primary:
+            lines.append(f"  engine node listener: {listener_line}")
+            nc = node_connect_info or {}
+            lines.append(
+                "  node_connect: accepted={} online={} placements={} started={} fingerprint={}".format(
+                    nc.get("accepted"), nc.get("online"), nc.get("placements"),
+                    nc.get("started"), nc.get("fingerprint"),
+                )
+            )
+            if node_connect_second_info is not None:
+                nc2 = node_connect_second_info
+                lines.append(
+                    "  second node_connect: accepted={} online={} fingerprint_match={}".format(
+                        nc2.get("accepted"), nc2.get("online"),
+                        nc2.get("fingerprint") == node_fingerprint,
+                    )
+                )
+        lines += [
             f"  row uuid7: {uuid7}",
             f"  raw_message: {raw!r}",
             f"  processed_message: {processed!r}",
@@ -709,6 +1065,11 @@ def main():
         eprint(f"temp dir: {temp}")
         return 1
     finally:
+        if control_client is not None:
+            try:
+                control_client.close()
+            except Exception:
+                pass
         if remote:
             cleanup_remote_node()
         for key in ("test-input", "node", "engine", "user-db"):
