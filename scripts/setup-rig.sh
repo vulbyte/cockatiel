@@ -268,6 +268,8 @@ fi
 # ── 5. Per-user env file (0600), listen-only mode ─────────────────────────
 ENV_FILE="$HOME/.config/cockatiel-node.env"
 UNIT_FILE="$HOME/.config/systemd/user/cockatiel-node.service"
+: "${GCC_BIN_DIR:=/run/current-system/sw/bin}"
+: "${GCC_WRAPPER:=cc}"
 mkdir -p "$HOME/.config" "$HOME/.config/systemd/user" "$DATA_DIR"
 
 if [ "$RESET" -eq 1 ]; then
@@ -314,6 +316,8 @@ Type=simple
 ExecStart=${NODE_BIN}
 EnvironmentFile=${ENV_FILE}
 Environment=LD_LIBRARY_PATH=${LIB_DIR}
+Environment=PATH=${GCC_BIN_DIR:-/run/current-system/sw/bin}:${HOME}/.cargo/bin:/run/current-system/sw/bin:/run/wrappers/bin:/usr/bin:/bin
+Environment=CC=${GCC_WRAPPER:-cc}
 Environment=RUST_LOG=info
 Restart=always
 RestartSec=5
