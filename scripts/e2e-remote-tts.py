@@ -547,7 +547,7 @@ def main():
             eprint(f"WARN: remote cleanup failed: {e}")
 
     try:
-        for sub in ("engine", "engine-data/modules/tts-rs", "engine-data/modules/test-input", "node-data", "testinput", "userdb", "logs", "bin", "modules/tts-rs", "modules/test-input"):
+        for sub in ("engine", "engine-data/modules/tts-rs", "engine-data/modules/e2e-primary-tts-rs", "engine-data/modules/test-input", "node-data", "testinput", "userdb", "logs", "bin", "modules/tts-rs", "modules/test-input"):
             (temp / sub).mkdir(parents=True, exist_ok=True)
 
         # PATH guard so the engine's stale-process reaper can never see/kill
@@ -669,7 +669,7 @@ def main():
 
         # TTS module_specific config read by the engine when it builds the
         # remote Start config_json. model is an absolute path on the node host.
-        (temp / "engine-data/modules/tts-rs/config.json").write_text(json.dumps({
+        tts_data_config = {
             "module_specific": {
                 "max_audio_bytes": 5242880,
                 "max_chars": 1000,
@@ -680,7 +680,13 @@ def main():
                 "v": 0,
                 "volume": 1.0,
             }
-        }, indent=2))
+        }
+        (temp / "engine-data/modules/tts-rs/config.json").write_text(json.dumps(tts_data_config, indent=2))
+        if primary:
+            # The engine parent will register the remote module under the alias
+            # `<system_name>-<source>`; its data-dir config lives under the alias.
+            (temp / "engine-data/modules/e2e-primary-tts-rs").mkdir(parents=True, exist_ok=True)
+            (temp / "engine-data/modules/e2e-primary-tts-rs/config.json").write_text(json.dumps(tts_data_config, indent=2))
 
         # Test-input config: rank 0.8, seeded user uuid, one injection.
         (temp / "testinput/config.json").write_text(json.dumps({
@@ -775,8 +781,6 @@ def main():
                 "host": node_host,
                 "port": node_listen_port,
                 "name": "e2e-primary",
-                "modules": ["tts-rs"],
-                "start": True,
             }
             ok, result, err = control_client.query("node_connect", json.dumps(connect_payload), timeout=min(args.timeout, 60))
             if not ok:
@@ -786,14 +790,29 @@ def main():
             node_connect_info = result
             node_id = str(result.get("node_id") or node_id)
             node_fingerprint = result.get("fingerprint") or ""
-            placements = result.get("placements") or []
-            started_modules = result.get("started") or []
-            if "tts-rs" not in placements:
-                raise AssertionError(f"node_connect did not place tts-rs: {result!r}")
-            if "tts-rs" not in started_modules:
-                raise AssertionError(f"node_connect did not start tts-rs immediately: {result!r}")
-            if result.get("warning"):
-                raise AssertionError(f"node_connect returned warning: {result.get('warning')!r}")
+            remote_mods = result.get("modules") or []
+            if not any((m.get("name") or m.get("module_name")) == "tts-rs" for m in remote_mods if isinstance(m, dict)):
+                raise AssertionError(f"node_connect did not present discovered modules incl tts-rs: {result!r}")
+            # New UX: connect only, then present inventory -> add selected as alias.
+            add_payload = {
+                "node_id": node_id,
+                "system_name": "e2e-primary",
+                "modules": ["tts-rs"],
+                "start": True,
+            }
+            ok, add_res, err = control_client.query("node_add_modules", json.dumps(add_payload), timeout=min(args.timeout, 60))
+            if not ok:
+                raise AssertionError(f"node_add_modules failed: {err}")
+            if not isinstance(add_res, dict):
+                raise AssertionError(f"node_add_modules bad response: {add_res!r}")
+            alias = "e2e-primary-tts-rs"
+            if alias not in (add_res.get("added") or []):
+                raise AssertionError(f"node_add_modules did not add alias {alias}: {add_res!r}")
+            if alias not in (add_res.get("started") or []):
+                raise AssertionError(f"node_add_modules did not start alias {alias} immediately: {add_res!r}")
+            if add_res.get("warning"):
+                raise AssertionError(f"node_add_modules returned warning: {add_res.get('warning')!r}")
+            node_connect_info = dict(result, add=add_res, alias=alias)
             ok, nl, err = control_client.query("node_list", "{}", timeout=min(args.timeout, 30))
             if not ok:
                 raise AssertionError(f"node_list failed: {err}")
@@ -801,8 +820,8 @@ def main():
             match = next((n for n in nodes if n.get("node_id") == node_id), None)
             if not match or not match.get("online") or not match.get("approved"):
                 raise AssertionError(f"node_list does not show node '{node_id}' online/approved: {nl!r}")
-            if "tts-rs" not in (match.get("placements") or []):
-                raise AssertionError(f"node_list missing tts-rs placement: {match!r}")
+            if alias not in (match.get("placements") or []):
+                raise AssertionError(f"node_list missing {alias} placement: {match!r}")
         else:
             node_env_common = {
                 "COCKATIEL_ENGINE_IP": advertise_ip,
@@ -863,18 +882,19 @@ def main():
             raise AssertionError("engine log does not show a UI-dial (ui_dial) trusted node registration")
         wait_until(
             lambda: (
-                "Reconnected: tts-rs [" in read_text(engine_log)
-                or "Approved: tts-rs" in read_text(engine_log)
-            ) and "tts-rs registered" in read_text(engine_log),
-            args.timeout, 0.3, "remote TTS connect + !tts command registration",
+                "Reconnected: e2e-primary-tts-rs [" in read_text(engine_log)
+                or "Approved: e2e-primary-tts-rs" in read_text(engine_log)
+            ) and "e2e-primary-tts-rs registered" in read_text(engine_log),
+            args.timeout, 0.3, "remote TTS alias connect + !tts command registration",
         )
         engine_text = read_text(engine_log)
+        module_label = "e2e-primary-tts-rs" if primary else "tts-rs"
         start_logged = (
-            f"starting tts-rs on {node_id}" in engine_text
-            or f"restarting tts-rs on {node_id}" in engine_text
+            f"starting {module_label} on {node_id}" in engine_text
+            or f"restarting {module_label} on {node_id}" in engine_text
             or (
                 "sent START op" in engine_text
-                and f"for module 'tts-rs' to node '{node_id}'" in engine_text
+                and f"for module '{module_label}' to node '{node_id}'" in engine_text
             )
         )
         if not start_logged:
@@ -886,7 +906,7 @@ def main():
             # A second UI node_connect to the same already-trusted node must
             # reconnect/auto-trust without a prompt.
             before_prompts = len(control_client.prompts)
-            payload2 = dict(connect_payload, start=False)
+            payload2 = dict(connect_payload)
             ok2, res2, err2 = control_client.query("node_connect", json.dumps(payload2), timeout=min(args.timeout, 60))
             if not ok2:
                 raise AssertionError(f"second node_connect failed: {err2}")
@@ -905,9 +925,10 @@ def main():
             # modules; wait for the fresh TTS instance to register its command
             # before injecting chat.
             wait_until(
-                lambda: read_text(engine_log).count("tts-rs registered") >= 2,
-                min(args.timeout, 60), 0.2, "restarted remote TTS command registration",
+                lambda: read_text(engine_log).count("e2e-primary-tts-rs registered") >= 2,
+                min(args.timeout, 60), 0.2, "restarted remote TTS alias command registration",
             )
+            time.sleep(1.5)  # allow the runtime pipeline-config sync to apply the alias stage
 
         # 6) Start test-input locally with a minted JWT (secret path accepted by
         #    the engine without PIN approval; local fixture only).
@@ -956,12 +977,12 @@ def main():
         if remote:
             evidence = ssh_run(
                 args.node_ssh,
-                f"test -f {shlex.quote(remote_data)}/modules/tts-rs/config.json && echo ok || echo missing",
+                f"test -f {shlex.quote(remote_data)}/modules/e2e-primary-tts-rs/config.json && echo ok || echo missing",
             ).strip()
             if evidence != "ok":
                 raise AssertionError(f"remote node did not materialize tts-rs config ({evidence})")
         else:
-            node_cfg = temp / "node-data/modules/tts-rs/config.json"
+            node_cfg = temp / "node-data/modules/e2e-primary-tts-rs/config.json"
             if not node_cfg.is_file():
                 raise AssertionError(f"node did not materialize config at {node_cfg}")
             materialized = json.loads(node_cfg.read_text())
